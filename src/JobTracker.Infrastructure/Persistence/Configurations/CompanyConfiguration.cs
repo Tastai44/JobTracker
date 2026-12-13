@@ -1,4 +1,5 @@
 using JobTracker.Domain.Entities;
+using JobTracker.Infrastructure.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -15,6 +16,12 @@ internal sealed class CompanyConfiguration : IEntityTypeConfiguration<Company>
 
         builder.ConfigureBase();
 
+        builder.Property(c => c.OwnerId).IsRequired();
+        builder.HasOne<ApplicationUser>()
+            .WithMany()
+            .HasForeignKey(c => c.OwnerId)
+            .OnDelete(DeleteBehavior.Cascade);
+
         builder.Property(c => c.Name).HasMaxLength(Company.NameMaxLength).IsRequired();
         builder.Property(c => c.NormalizedName).HasMaxLength(Company.NameMaxLength).IsRequired();
         builder.Property(c => c.Website).HasMaxLength(Company.WebsiteMaxLength);
@@ -22,7 +29,7 @@ internal sealed class CompanyConfiguration : IEntityTypeConfiguration<Company>
         builder.Property(c => c.Location).HasMaxLength(Company.LocationMaxLength);
         builder.Property(c => c.Notes).HasMaxLength(Company.NotesMaxLength);
 
-        // Company names are unique regardless of case; also serves name search and sorting.
-        builder.HasIndex(c => c.NormalizedName).IsUnique();
+        // Company names are unique per owner regardless of case; also serves the owner's name search and sorting.
+        builder.HasIndex(c => new { c.OwnerId, c.NormalizedName }).IsUnique();
     }
 }

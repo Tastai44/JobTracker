@@ -27,6 +27,6 @@ internal static class ApiJson
     public static Task<ProblemDetails> ReadProblemAsync(this HttpResponseMessage response) =>
         response.ReadAsync<ProblemDetails>();
 
-    /// <summary>Company names must be unique and tests share a database, so make each one distinct.</summary>
+    /// <summary>Makes names distinct, so tests that share a user or a database never collide.</summary>
     public static string Unique(string name) => $"{name} {Guid.NewGuid():N}"[..Math.Min(name.Length + 9, 200)];
 }

@@ -38,6 +38,7 @@ public class DatabaseConnectionTests(PostgresApiFactory factory)
     [InlineData("job_applications")]
     [InlineData("interviews")]
     [InlineData("status_changes")]
+    [InlineData("users")]
     public async Task CoreTables_Exist(string table)
     {
         await using var db = factory.CreateDbContext();

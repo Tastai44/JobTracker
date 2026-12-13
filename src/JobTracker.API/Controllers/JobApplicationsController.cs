@@ -7,6 +7,7 @@ namespace JobTracker.API.Controllers;
 [ApiController]
 [Route("api/applications")]
 [Produces("application/json")]
+[ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
 public sealed class JobApplicationsController(IJobApplicationService applications) : ControllerBase
 {
     /// <summary>Lists applications with filtering, sorting and paging.</summary>

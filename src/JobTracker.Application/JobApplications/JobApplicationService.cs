@@ -21,8 +21,13 @@ public interface IJobApplicationService
     Task DeleteAsync(Guid id, CancellationToken cancellationToken = default);
 }
 
+/// <remarks>
+/// Every query is limited to the current user's applications and companies by the ownership query filters on the
+/// database context: another user's application is reported as not found, and their companies can't be referenced.
+/// </remarks>
 public sealed class JobApplicationService(
     IApplicationDbContext db,
+    ICurrentUser currentUser,
     IValidator<JobApplicationQuery> queryValidator,
     IValidator<CreateJobApplicationRequest> createValidator,
     IValidator<UpdateJobApplicationRequest> updateValidator,
@@ -94,6 +99,7 @@ public sealed class JobApplicationService(
         await EnsureCompanyExistsAsync(request.CompanyId, cancellationToken);
 
         var application = JobApplication.Create(
+            currentUser.RequiredUserId(),
             request.CompanyId,
             request.JobTitle,
             request.JobUrl,

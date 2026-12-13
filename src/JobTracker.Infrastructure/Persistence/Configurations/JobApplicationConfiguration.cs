@@ -1,5 +1,6 @@
 using JobTracker.Domain.Entities;
 using JobTracker.Domain.Enums;
+using JobTracker.Infrastructure.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -50,11 +51,21 @@ internal sealed class JobApplicationConfiguration : IEntityTypeConfiguration<Job
         });
         builder.Navigation(a => a.Salary).IsRequired(false);
 
+        builder.Property(a => a.OwnerId).IsRequired();
+        builder.HasOne<ApplicationUser>()
+            .WithMany()
+            .HasForeignKey(a => a.OwnerId)
+            .OnDelete(DeleteBehavior.Cascade);
+
         // Company is a separate aggregate: reference by id only, and never delete a company that still has applications.
+        // The key includes the owner, so the database itself guarantees an application's company has the same owner.
+        // NO ACTION (checked at the end of the statement) rather than RESTRICT, so deleting a user can cascade to both
+        // their companies and their applications in one statement.
         builder.HasOne<Company>()
             .WithMany()
-            .HasForeignKey(a => a.CompanyId)
-            .OnDelete(DeleteBehavior.Restrict);
+            .HasForeignKey(a => new { a.CompanyId, a.OwnerId })
+            .HasPrincipalKey(c => new { c.Id, c.OwnerId })
+            .OnDelete(DeleteBehavior.NoAction);
 
         builder.HasMany(a => a.Interviews)
             .WithOne()
@@ -74,6 +85,6 @@ internal sealed class JobApplicationConfiguration : IEntityTypeConfiguration<Job
         builder.HasIndex(a => a.Status);
         builder.HasIndex(a => a.AppliedOn);
         builder.HasIndex(a => a.CreatedAtUtc);
-        // The company_id foreign key gets its own index by convention.
+        // The (company_id, owner_id) and owner_id foreign keys get their own indexes by convention.
     }
 }

@@ -2,7 +2,10 @@ using JobTracker.Domain.Common;
 
 namespace JobTracker.Domain.Entities;
 
-/// <summary>An employer the user applies to. Job applications reference a company by id.</summary>
+/// <summary>
+/// An employer the user applies to. Job applications reference a company by id.
+/// Each company belongs to one user (its owner), and names are unique per owner.
+/// </summary>
 public class Company : BaseEntity
 {
     public const int NameMaxLength = 200;
@@ -10,6 +13,9 @@ public class Company : BaseEntity
     public const int IndustryMaxLength = 100;
     public const int LocationMaxLength = 200;
     public const int NotesMaxLength = 4000;
+
+    /// <summary>The user who owns this company. Set once at creation.</summary>
+    public Guid OwnerId { get; private set; }
 
     public string Name { get; private set; } = null!;
 
@@ -24,13 +30,14 @@ public class Company : BaseEntity
     private Company() { } // EF Core
 
     public static Company Create(
+        Guid ownerId,
         string name,
         string? website = null,
         string? industry = null,
         string? location = null,
         string? notes = null)
     {
-        var company = new Company();
+        var company = new Company { OwnerId = Guard.RequiredId(ownerId, nameof(OwnerId)) };
         company.Apply(name, website, industry, location, notes);
         return company;
     }

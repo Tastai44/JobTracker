@@ -1,6 +1,34 @@
 @JobTracker.API_HostAddress = http://localhost:5037
 
-GET {{JobTracker.API_HostAddress}}/weatherforecast/
+### Register (returns an access token)
+POST {{JobTracker.API_HostAddress}}/api/auth/register
+Content-Type: application/json
+
+{
+  "email": "me@example.com",
+  "password": "Passw0rdX"
+}
+
+### Log in
+# @name login
+POST {{JobTracker.API_HostAddress}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "me@example.com",
+  "password": "Passw0rdX"
+}
+
+### Send the token from the login response
+@token = {{login.response.body.$.accessToken}}
+
+GET {{JobTracker.API_HostAddress}}/api/auth/me
+Authorization: Bearer {{token}}
+
+###
+
+GET {{JobTracker.API_HostAddress}}/api/companies
+Authorization: Bearer {{token}}
 Accept: application/json
 
 ###

@@ -18,8 +18,8 @@ tests/
 
 ## Domain model
 
-- **Company**: name (unique, case-insensitive), website, industry, location and notes.
-- **JobApplication** (aggregate root): company (by id), job title, URL, location, work mode, employment type,
+- **Company**: owner, name (unique per owner, case-insensitive), website, industry, location and notes.
+- **JobApplication** (aggregate root): owner, company (by id), job title, URL, location, work mode, employment type,
   salary range, notes, status, applied date, interviews and status history.
 - **Interview**: type, scheduled time, location, notes and outcome. Managed only through its `JobApplication`.
 - **StatusChange**: audit record of each status transition.
@@ -54,8 +54,9 @@ PostgreSQL 17 via EF Core (Npgsql) with snake_case naming. Schema lives in
 
 | Table              | Notes                                                                                   |
 |--------------------|-----------------------------------------------------------------------------------------|
-| `companies`        | Unique index on `normalized_name` (upper-cased name).                                    |
-| `job_applications` | Aggregate root. FK `company_id` → `companies`, restrict delete. `SalaryRange` is an owned type (`salary_min`, `salary_max`, `salary_currency`). |
+| `users`            | ASP.NET Core Identity accounts (plus `user_claims`, `user_logins`, `user_tokens`). Unique index on `normalized_user_name`; the user name is the email. |
+| `companies`        | FK `owner_id` → `users`, cascade delete. Unique index on `(owner_id, normalized_name)` (upper-cased name). |
+| `job_applications` | Aggregate root. FK `owner_id` → `users`, cascade delete. FK `(company_id, owner_id)` → `companies(id, owner_id)`, no action on delete, so an application's company always has the same owner. `SalaryRange` is an owned type (`salary_min`, `salary_max`, `salary_currency`). |
 | `interviews`       | FK `job_application_id` → `job_applications`, cascade delete.                            |
 | `status_changes`   | FK `job_application_id` → `job_applications`, cascade delete.                            |
 
@@ -81,12 +82,51 @@ dotnet run --project src/JobTracker.API    # applies pending migrations on start
 
 Health checks: `GET /health/live` (process) and `GET /health/ready` (database reachable).
 
+## Authentication
+
+Accounts are managed by ASP.NET Core Identity (users only, no roles); the API authenticates with JWT bearer tokens.
+
+1. `POST /api/auth/register` or `POST /api/auth/login` with `{ "email": "...", "password": "..." }`.
+2. Send the returned `accessToken` as `Authorization: Bearer <token>`. In Swagger UI, use **Authorize**.
+
+- Every endpoint requires a valid token (a fallback authorization policy), except register, login, the health checks and the OpenAPI document.
+- Passwords need at least 8 characters, with a digit, a lowercase and an uppercase letter.
+- After 5 failed logins in a row an account is locked for 5 minutes. Login failures all return the same 401 message,
+  so responses don't reveal which emails are registered.
+- Tokens are HMAC-SHA256 signed, valid for 60 minutes (`Jwt:AccessTokenLifetimeMinutes`), and carry the user id in `sub`.
+  There are no refresh tokens yet: log in again when a token expires.
+
+### Data isolation
+
+Each user only ever sees their own companies and applications:
+
+- `ICurrentUser` (Application) exposes the id from the token's `sub` claim; the API implements it from `HttpContext`.
+- `ApplicationDbContext` applies a global query filter on `Company` and `JobApplication` (`OwnerId == current user`), so
+  every query, count, update and bulk delete is scoped to the current user. Without a user it matches nothing.
+  Interviews and status changes are only reached through their job application.
+- Services set the owner when creating companies and applications.
+- Another user's company or application returns **404**, never 403, so ids can't be probed. Company names are unique per user.
+- The database backs this up: the composite foreign key stops an application from referencing another user's company.
+
+### Configuration
+
+| Setting                          | Default            | Notes                                                                    |
+|----------------------------------|--------------------|--------------------------------------------------------------------------|
+| `Jwt:Issuer`                     | `JobTracker`       |                                                                          |
+| `Jwt:Audience`                   | `JobTracker.API`   |                                                                          |
+| `Jwt:SigningKey`                 | (dev only)         | At least 32 bytes. Checked at startup. `appsettings.Development.json` has a local-only key; elsewhere set `Jwt__SigningKey` or use user secrets. |
+| `Jwt:AccessTokenLifetimeMinutes` | `60`               | 1–1440                                                                    |
+
 ## API
 
 Browse and try every endpoint in Swagger UI at `/swagger` (Development only). Enums are sent and returned as strings.
+All routes except register and login need a bearer token, and only ever return or change the caller's own data.
 
 | Method | Route                              | Description                                                                  |
 |--------|------------------------------------|------------------------------------------------------------------------------|
+| POST   | `/api/auth/register`               | Create an account; returns an access token (201)                             |
+| POST   | `/api/auth/login`                  | Exchange email and password for an access token (401 when invalid or locked) |
+| GET    | `/api/auth/me`                     | The user the token belongs to                                                |
 | GET    | `/api/companies`                   | List, `?search=&page=&pageSize=` (max 100), sorted by name                    |
 | GET    | `/api/companies/{id}`              | Get one, with its application count                                          |
 | POST   | `/api/companies`                   | Create                                                                       |
@@ -105,8 +145,9 @@ Errors are returned as RFC 7807 problem details:
 | Status | When                                                                              |
 |--------|-----------------------------------------------------------------------------------|
 | 400    | FluentValidation failure (field errors keyed by camelCase JSON path) or malformed JSON |
-| 404    | Unknown id                                                                        |
-| 409    | Duplicate company name, or deleting a company that has applications              |
+| 401    | Missing, invalid or expired token; wrong email or password                        |
+| 404    | Unknown id, or one that belongs to another user                                   |
+| 409    | Duplicate company name or email, or deleting a company that has applications      |
 | 422    | Domain rule violated, e.g. an invalid status transition or editing a closed application |
 
 ### Migrations
@@ -117,3 +158,5 @@ dotnet ef database update     --project src/JobTracker.Infrastructure --startup-
 ```
 
 The integration test `Model_HasNoChangesMissingFromMigrations` fails if the model changes without a new migration.
+
+`AddIdentityAndOwnership` deletes existing companies and applications: rows created before authentication have no owner.

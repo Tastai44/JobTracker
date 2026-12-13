@@ -8,9 +8,18 @@ using static JobTracker.API.IntegrationTests.Infrastructure.ApiJson;
 namespace JobTracker.API.IntegrationTests.Endpoints;
 
 [Collection(PostgresCollection.Name)]
-public class CompaniesEndpointsTests(PostgresApiFactory factory)
+public class CompaniesEndpointsTests(PostgresApiFactory factory) : IAsyncLifetime
 {
-    private readonly HttpClient _client = factory.CreateClient();
+    // Each test runs as its own newly registered user.
+    private HttpClient _client = null!;
+
+    public async Task InitializeAsync() => _client = await factory.CreateAuthenticatedClientAsync();
+
+    public Task DisposeAsync()
+    {
+        _client.Dispose();
+        return Task.CompletedTask;
+    }
 
     [Fact]
     public async Task Crud_FullLifecycle()

@@ -10,10 +10,11 @@ public class JobApplicationCreationTests
     [Fact]
     public void Create_WithValidData_StartsInWishlistWithHistoryEntry()
     {
-        var app = JobApplication.Create(TestData.CompanyId, " Backend Developer ", "https://canva.com/careers/1",
+        var app = JobApplication.Create(TestData.OwnerId, TestData.CompanyId, " Backend Developer ", "https://canva.com/careers/1",
             "Sydney", WorkMode.Hybrid, EmploymentType.FullTime, SalaryRange.Create(90_000, 110_000), "Referral from Sam");
 
         Assert.NotEqual(Guid.Empty, app.Id);
+        Assert.Equal(TestData.OwnerId, app.OwnerId);
         Assert.Equal(TestData.CompanyId, app.CompanyId);
         Assert.Equal("Backend Developer", app.JobTitle);
         Assert.Equal(WorkMode.Hybrid, app.WorkMode);
@@ -33,9 +34,16 @@ public class JobApplicationCreationTests
     private static readonly Guid OtherCompanyId = Guid.NewGuid();
 
     [Fact]
+    public void Create_WithoutOwner_Throws()
+    {
+        var ex = Assert.Throws<DomainException>(() => JobApplication.Create(Guid.Empty, TestData.CompanyId, "Developer"));
+        Assert.Contains("OwnerId", ex.Message);
+    }
+
+    [Fact]
     public void Create_WithoutCompany_Throws()
     {
-        var ex = Assert.Throws<DomainException>(() => JobApplication.Create(Guid.Empty, "Developer"));
+        var ex = Assert.Throws<DomainException>(() => JobApplication.Create(TestData.OwnerId, Guid.Empty, "Developer"));
         Assert.Contains("CompanyId", ex.Message);
     }
 
@@ -45,7 +53,7 @@ public class JobApplicationCreationTests
     [InlineData("   ")]
     public void Create_WithoutJobTitle_Throws(string? title)
     {
-        var ex = Assert.Throws<DomainException>(() => JobApplication.Create(TestData.CompanyId, title!));
+        var ex = Assert.Throws<DomainException>(() => JobApplication.Create(TestData.OwnerId, TestData.CompanyId, title!));
         Assert.Contains("JobTitle", ex.Message);
     }
 
@@ -55,13 +63,13 @@ public class JobApplicationCreationTests
     [InlineData("/relative/path")]
     public void Create_WithInvalidUrl_Throws(string url)
     {
-        Assert.Throws<DomainException>(() => JobApplication.Create(TestData.CompanyId, "Developer", jobUrl: url));
+        Assert.Throws<DomainException>(() => JobApplication.Create(TestData.OwnerId, TestData.CompanyId, "Developer", jobUrl: url));
     }
 
     [Fact]
     public void Create_WithBlankOptionalFields_StoresNull()
     {
-        var app = JobApplication.Create(TestData.CompanyId, "Developer", jobUrl: " ", location: "", notes: "  ");
+        var app = JobApplication.Create(TestData.OwnerId, TestData.CompanyId, "Developer", jobUrl: " ", location: "", notes: "  ");
 
         Assert.Null(app.JobUrl);
         Assert.Null(app.Location);
@@ -71,7 +79,7 @@ public class JobApplicationCreationTests
     [Fact]
     public void Create_WithUndefinedEnum_Throws()
     {
-        Assert.Throws<DomainException>(() => JobApplication.Create(TestData.CompanyId, "Developer", workMode: (WorkMode)99));
+        Assert.Throws<DomainException>(() => JobApplication.Create(TestData.OwnerId, TestData.CompanyId, "Developer", workMode: (WorkMode)99));
     }
 
     [Fact]

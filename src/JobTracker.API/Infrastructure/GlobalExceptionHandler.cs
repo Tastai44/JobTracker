@@ -21,6 +21,12 @@ public sealed class GlobalExceptionHandler(IProblemDetailsService problemDetails
                 Status = StatusCodes.Status400BadRequest,
                 Title = "One or more validation errors occurred.",
             },
+            UnauthorizedException ex => new ProblemDetails
+            {
+                Status = StatusCodes.Status401Unauthorized,
+                Title = "Unauthorized.",
+                Detail = ex.Message,
+            },
             NotFoundException ex => new ProblemDetails
             {
                 Status = StatusCodes.Status404NotFound,

@@ -30,6 +30,9 @@ public class JobApplication : BaseEntity
     private readonly List<Interview> _interviews = [];
     private readonly List<StatusChange> _statusHistory = [];
 
+    /// <summary>The user who owns this application. Set once at creation; always the same as its company's owner.</summary>
+    public Guid OwnerId { get; private set; }
+
     public Guid CompanyId { get; private set; }
     public string JobTitle { get; private set; } = null!;
     public string? JobUrl { get; private set; }
@@ -50,6 +53,7 @@ public class JobApplication : BaseEntity
     private JobApplication() { } // EF Core
 
     public static JobApplication Create(
+        Guid ownerId,
         Guid companyId,
         string jobTitle,
         string? jobUrl = null,
@@ -59,7 +63,11 @@ public class JobApplication : BaseEntity
         SalaryRange? salary = null,
         string? notes = null)
     {
-        var application = new JobApplication { Status = ApplicationStatus.Wishlist };
+        var application = new JobApplication
+        {
+            OwnerId = Guard.RequiredId(ownerId, nameof(OwnerId)),
+            Status = ApplicationStatus.Wishlist,
+        };
         application.ApplyDetails(companyId, jobTitle, jobUrl, location, workMode, employmentType);
         application.Salary = salary;
         application.Notes = Guard.Optional(notes, nameof(Notes), NotesMaxLength);

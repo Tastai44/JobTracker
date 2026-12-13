@@ -7,6 +7,7 @@ namespace JobTracker.API.Controllers;
 [ApiController]
 [Route("api/companies")]
 [Produces("application/json")]
+[ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
 public sealed class CompaniesController(ICompanyService companies) : ControllerBase
 {
     /// <summary>Lists companies alphabetically, optionally filtered by name.</summary>

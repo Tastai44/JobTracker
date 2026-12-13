@@ -17,8 +17,13 @@ public interface ICompanyService
     Task DeleteAsync(Guid id, CancellationToken cancellationToken = default);
 }
 
+/// <remarks>
+/// Every query is limited to the current user's companies by the ownership query filter on the database context,
+/// so another user's company is reported as not found and names only need to be unique per user.
+/// </remarks>
 public sealed class CompanyService(
     IApplicationDbContext db,
+    ICurrentUser currentUser,
     IValidator<CompanyQuery> queryValidator,
     IValidator<CreateCompanyRequest> createValidator,
     IValidator<UpdateCompanyRequest> updateValidator) : ICompanyService
@@ -49,7 +54,8 @@ public sealed class CompanyService(
         await createValidator.ValidateAndThrowAsync(request, cancellationToken);
         await EnsureNameIsUniqueAsync(request.Name, excludeId: null, cancellationToken);
 
-        var company = Company.Create(request.Name, request.Website, request.Industry, request.Location, request.Notes);
+        var company = Company.Create(
+            currentUser.RequiredUserId(), request.Name, request.Website, request.Industry, request.Location, request.Notes);
         db.Companies.Add(company);
         await db.SaveChangesAsync(cancellationToken);
 
