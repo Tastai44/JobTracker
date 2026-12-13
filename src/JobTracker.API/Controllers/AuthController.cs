@@ -1,6 +1,8 @@
 using JobTracker.Application.Auth;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using JobTracker.API.Infrastructure;
 
 namespace JobTracker.API.Controllers;
 
@@ -13,6 +15,8 @@ public sealed class AuthController(IAuthService auth) : ControllerBase
     /// <remarks>Passwords need at least 8 characters, including a digit, a lowercase and an uppercase letter.</remarks>
     [HttpPost("register")]
     [AllowAnonymous]
+    [EnableRateLimiting(ProductionHosting.AuthRateLimitPolicy)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType<AuthResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
@@ -26,6 +30,8 @@ public sealed class AuthController(IAuthService auth) : ControllerBase
     /// <remarks>After 5 failed attempts in a row the account is locked for 5 minutes.</remarks>
     [HttpPost("login")]
     [AllowAnonymous]
+    [EnableRateLimiting(ProductionHosting.AuthRateLimitPolicy)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType<AuthResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]

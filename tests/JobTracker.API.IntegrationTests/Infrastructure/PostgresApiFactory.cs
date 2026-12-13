@@ -40,6 +40,7 @@ public sealed class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncL
         builder.UseSetting("Jwt:Issuer", JwtIssuer);
         builder.UseSetting("Jwt:Audience", JwtAudience);
         builder.UseSetting("Jwt:SigningKey", JwtSigningKey);
+        builder.UseSetting("RateLimiting:AuthRequestsPerMinute", "0"); // tests register many users from one address
     }
 
     public async Task InitializeAsync()

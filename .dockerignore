@@ -1,0 +1,20 @@
+# Only global.json and src/ are needed to build the image.
+**/bin/
+**/obj/
+**/.vs/
+**/.vscode/
+**/*.user
+**/appsettings.Development.json
+**/*.http
+.git/
+.github/
+.claude/
+tests/
+postman/
+deploy/
+docs/
+**/.env
+**/.env.*
+*.md
+Dockerfile
+docker-compose*.yml

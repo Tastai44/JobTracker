@@ -15,6 +15,64 @@ tests/
   JobTracker.Application.Tests
   JobTracker.API.IntegrationTests
 postman/                     Postman collection and local environment
+deploy/                      Production Docker Compose stack, Caddy (HTTPS) config, environment template
+.github/workflows/ci.yml     Build, test, and publish the container image
+Dockerfile                   API image
+docker-compose.yml           Local stack: PostgreSQL (+ the API in a container)
+```
+
+## Architecture
+
+Dependencies point inwards: the domain knows nothing about persistence or HTTP.
+
+```mermaid
+flowchart LR
+    API["<b>JobTracker.API</b><br/>controllers, auth (JWT),<br/>error handling, rate limiting"]
+    APP["<b>JobTracker.Application</b><br/>services, DTOs, validators,<br/>IApplicationDbContext, ICurrentUser"]
+    INF["<b>JobTracker.Infrastructure</b><br/>EF Core + Npgsql, migrations,<br/>Identity, token issuing"]
+    DOM["<b>JobTracker.Domain</b><br/>entities, status workflow,<br/>business rules"]
+    API --> APP
+    API --> INF
+    INF --> APP
+    APP --> DOM
+    INF --> DOM
+```
+
+A request, e.g. `POST /api/applications/{id}/status`:
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant A as API (controller)
+    participant S as JobApplicationService
+    participant D as JobApplication (domain)
+    participant DB as PostgreSQL
+    C->>A: bearer token + JSON body
+    A->>A: authenticate (JWT), bind, validate
+    A->>S: ChangeStatusAsync(id, request)
+    S->>DB: load application (filtered to the token's user)
+    S->>D: ChangeStatus(...)
+    D-->>S: rule broken → BusinessConflictException
+    S->>DB: SaveChanges (xmin concurrency check)
+    S-->>A: ApplicationDto
+    A-->>C: 200 JSON, or problem details (4xx)
+```
+
+Deployed with [`deploy/docker-compose.prod.yml`](deploy/docker-compose.prod.yml):
+
+```mermaid
+flowchart LR
+    U(("Clients")) -- "HTTPS :443<br/>(:80 redirects)" --> CADDY
+    subgraph host["Docker host"]
+        CADDY["<b>caddy</b><br/>TLS (Let's Encrypt),<br/>reverse proxy"]
+        subgraph backend["internal network (no published ports)"]
+            API["<b>api</b><br/>ASP.NET Core :8080<br/>non-root container"]
+            PG[("<b>postgres</b> 17<br/>volume: pgdata")]
+        end
+        CADDY -- "HTTP + X-Forwarded-For/-Proto" --> API
+        API -- "Npgsql" --> PG
+    end
+    GH["GitHub Actions"] -. "tests, then image to ghcr.io" .-> API
 ```
 
 ## Domain model
@@ -82,11 +140,17 @@ PostgreSQL 17 via EF Core (Npgsql) with snake_case naming. Schema lives in
 Requires the .NET 9 SDK and Docker.
 
 ```bash
-docker compose up -d                       # PostgreSQL on localhost:5432 (local dev credentials)
+docker compose up -d postgres              # PostgreSQL on localhost:5432 (local dev credentials)
 dotnet tool restore                        # dotnet-ef
 dotnet build
 dotnet test                                # integration tests start their own PostgreSQL container
-dotnet run --project src/JobTracker.API    # applies pending migrations on startup in Development
+dotnet run --project src/JobTracker.API    # http://localhost:5037/swagger; applies pending migrations in Development
+```
+
+Or run everything in containers, without the .NET SDK:
+
+```bash
+docker compose up -d --build               # PostgreSQL + the API image on http://localhost:8080/swagger
 ```
 
 Health checks: `GET /health/live` (process) and `GET /health/ready` (database reachable).
@@ -102,6 +166,8 @@ Accounts are managed by ASP.NET Core Identity (users only, no roles); the API au
 - Passwords need at least 8 characters, with a digit, a lowercase and an uppercase letter.
 - After 5 failed logins in a row an account is locked for 5 minutes. Login failures all return the same 401 message,
   so responses don't reveal which emails are registered.
+- Register and login are rate limited per client IP (10 a minute by default); over the limit they return 429 with
+  `Retry-After`. Lockout protects one account; the rate limit protects the server from attempts across many.
 - Tokens are HMAC-SHA256 signed, valid for 60 minutes (`Jwt:AccessTokenLifetimeMinutes`), and carry the user id in `sub`.
   There are no refresh tokens yet: log in again when a token expires.
 
@@ -125,10 +191,18 @@ Each user only ever sees their own companies and applications:
 | `Jwt:Audience`                   | `JobTracker.API`   |                                                                          |
 | `Jwt:SigningKey`                 | (dev only)         | At least 32 bytes. Checked at startup. `appsettings.Development.json` has a local-only key; elsewhere set `Jwt__SigningKey` or use user secrets. |
 | `Jwt:AccessTokenLifetimeMinutes` | `60`               | 1–1440                                                                    |
+| `ConnectionStrings:JobTrackerDb` | (dev only)         | Npgsql connection string                                                  |
+| `Database:MigrateOnStartup`      | `false`            | `true` in Development and in the Compose files                           |
+| `OpenApi:Enabled`                | Development only   | Serves `/openapi/v1.json` and Swagger UI at `/swagger` (`/` redirects there) |
+| `ReverseProxy:Enabled`           | `false`            | Trust `X-Forwarded-For`/`-Proto` from the proxy. Only when the API is reachable through the proxy alone |
+| `RateLimiting:AuthRequestsPerMinute` | `10`           | Register + login per client IP; `0` turns it off                          |
+
+Settings come from `appsettings*.json` and environment variables, which use `__` for `:` (e.g. `Jwt__SigningKey`).
+Outside Development, responses get HSTS, and plain http is redirected to https.
 
 ## API
 
-Browse and try every endpoint in Swagger UI at `/swagger` (Development only). Enums are sent and returned as strings.
+Browse and try every endpoint in Swagger UI at `/swagger` (in Development, and in deployments with `OpenApi:Enabled`). Enums are sent and returned as strings.
 All routes except register and login need a bearer token, and only ever return or change the caller's own data.
 
 | Method | Route                              | Description                                                                  |
@@ -226,6 +300,7 @@ Errors are returned as RFC 7807 problem details:
 | 409    | Conflict with the current state: duplicate company name or email; deleting a company that has applications; a status transition not allowed from the current status (the message lists the allowed ones); editing a closed application or a finished interview; scheduling in a Wishlist/Offer/closed application; two interviews at the same time; or another request changed the application first |
 | 415    | Request body is not `application/json`                                            |
 | 422    | Domain rule violated by the input itself, e.g. an interview before the applied date |
+| 429    | Too many register or login requests from one IP (`Retry-After` says when to retry) |
 
 ### Business conflicts and concurrency
 
@@ -274,6 +349,54 @@ Authentication and authorization tests:
 
 Error responses (`ErrorResponseTests`): each status (400 validation, 400 malformed JSON, 401, 404, 405, 409, 415, 422)
 returns `application/problem+json` with a matching `status`, a `title` and a `traceId`, and no exception details.
+
+## Deployment
+
+The production stack ([`deploy/docker-compose.prod.yml`](deploy/docker-compose.prod.yml)) runs three containers on
+one Docker host (see the [deployment diagram](#architecture)):
+
+- **caddy**: the only container with published ports (80, 443). It gets and renews a Let's Encrypt certificate for
+  `API_DOMAIN`, redirects http to https, adds security headers and proxies to the API.
+- **api**: the image from the [`Dockerfile`](Dockerfile): Alpine, non-root, port 8080, with a health check. It applies
+  migrations on startup, trusts the proxy's forwarded headers, and serves Swagger UI.
+- **postgres**: PostgreSQL 17 with its data in the `pgdata` volume.
+
+### Deploy to a server
+
+Any Linux VM with Docker works (e.g. a small DigitalOcean droplet, Hetzner Cloud, AWS Lightsail or EC2).
+
+1. Point a DNS `A` record for your domain (e.g. `jobtracker-api.example.com`) at the server, and open ports 80 and 443.
+2. On the server:
+
+   ```bash
+   git clone <this repository> jobtracker && cd jobtracker
+   cp deploy/.env.example deploy/.env
+   # Edit deploy/.env: API_DOMAIN, plus generated secrets:
+   #   POSTGRES_PASSWORD=$(openssl rand -hex 24)
+   #   JWT_SIGNING_KEY=$(openssl rand -base64 48)
+   docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env up -d --build
+   ```
+
+3. Check it: `curl https://<API_DOMAIN>/health/ready` returns `Healthy`; Swagger UI is at `https://<API_DOMAIN>/`.
+   Run the Postman collection against it with `--env-var baseUrl=https://<API_DOMAIN>`.
+
+To try the stack locally first, set `API_DOMAIN=localhost`: Caddy then uses its own local certificate authority (use
+`curl -k`).
+
+**Updating**: `git pull`, then the same `up -d --build`. Pending migrations are applied when the new API container
+starts. To run the image CI publishes instead of building on the server, set `API_IMAGE=ghcr.io/<owner>/jobtracker-api:latest`
+in `deploy/.env` and run `docker compose ... pull api && docker compose ... up -d`.
+
+**Secrets** live only in `deploy/.env` on the server (git-ignored). Compose refuses to start without
+`POSTGRES_PASSWORD`, `JWT_SIGNING_KEY` and `API_DOMAIN`, and the API refuses a signing key shorter than 32 bytes.
+
+**Backups**: `docker compose -f deploy/docker-compose.prod.yml exec postgres pg_dump -U jobtracker jobtracker > backup.sql`.
+
+### Continuous integration
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) builds and runs all tests (Testcontainers uses the runner's
+Docker) on every push and pull request. On `main`, it then publishes the API image to GitHub Container Registry as
+`ghcr.io/<owner>/jobtracker-api:latest` and `:sha-<commit>`.
 
 ## Postman
 

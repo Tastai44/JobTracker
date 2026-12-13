@@ -26,6 +26,8 @@ builder.Services.AddOpenApi(options =>
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddJwtAuthentication();
+builder.Services.AddReverseProxySupport(builder.Configuration);
+builder.Services.AddAuthRateLimiting(builder.Configuration);
 
 var app = builder.Build();
 
@@ -34,22 +36,34 @@ if (app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
     await app.Services.MigrateDatabaseAsync();
 }
 
+// First, so everything after sees the client's real IP and scheme (only configured when ReverseProxy:Enabled).
+app.UseForwardedHeaders();
+
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 
-if (app.Environment.IsDevelopment())
+if (!app.Environment.IsDevelopment())
+{
+    app.UseHsts(); // Strict-Transport-Security on https responses.
+}
+
+// The OpenAPI document and Swagger UI: on in Development, elsewhere only when OpenApi:Enabled is true.
+if (app.Configuration.GetValue("OpenApi:Enabled", app.Environment.IsDevelopment()))
 {
     app.MapOpenApi().AllowAnonymous();
     app.UseSwaggerUI(options =>
     {
         options.SwaggerEndpoint("/openapi/v1.json", "JobTracker API v1");
+        options.DocumentTitle = "JobTracker API";
     });
+    app.MapGet("/", () => Results.Redirect("/swagger")).AllowAnonymous().ExcludeFromDescription();
 }
 
 app.UseHttpsRedirection();
 
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 
 app.MapControllers();
 

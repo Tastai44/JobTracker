@@ -1,4 +1,6 @@
-# Local development database. Credentials are for local use only.
+# Local stack. Credentials and the signing key are for local use only; production uses deploy/docker-compose.prod.yml.
+#   docker compose up -d postgres   # just the database, for `dotnet run`
+#   docker compose up -d --build    # database + API on http://localhost:8080
 services:
   postgres:
     image: postgres:17-alpine
@@ -16,6 +18,22 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+
+  api:
+    build: .
+    image: jobtracker-api:local
+    container_name: jobtracker-api
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__JobTrackerDb: Host=postgres;Port=5432;Database=jobtracker;Username=jobtracker;Password=jobtracker_dev
+      Jwt__SigningKey: local-compose-signing-key-not-for-production-use-0001
+      Database__MigrateOnStartup: "true"
+      OpenApi__Enabled: "true"
+    ports:
+      - "8080:8080"
 
 volumes:
   jobtracker-pgdata:
