@@ -10,7 +10,6 @@ namespace JobTracker.Domain.Entities;
 /// </summary>
 public class JobApplication : BaseEntity
 {
-    public const int CompanyMaxLength = 200;
     public const int JobTitleMaxLength = 200;
     public const int LocationMaxLength = 200;
     public const int NotesMaxLength = 4000;
@@ -31,7 +30,7 @@ public class JobApplication : BaseEntity
     private readonly List<Interview> _interviews = [];
     private readonly List<StatusChange> _statusHistory = [];
 
-    public string Company { get; private set; } = null!;
+    public Guid CompanyId { get; private set; }
     public string JobTitle { get; private set; } = null!;
     public string? JobUrl { get; private set; }
     public string? Location { get; private set; }
@@ -51,7 +50,7 @@ public class JobApplication : BaseEntity
     private JobApplication() { } // EF Core
 
     public static JobApplication Create(
-        string company,
+        Guid companyId,
         string jobTitle,
         string? jobUrl = null,
         string? location = null,
@@ -61,7 +60,7 @@ public class JobApplication : BaseEntity
         string? notes = null)
     {
         var application = new JobApplication { Status = ApplicationStatus.Wishlist };
-        application.ApplyDetails(company, jobTitle, jobUrl, location, workMode, employmentType);
+        application.ApplyDetails(companyId, jobTitle, jobUrl, location, workMode, employmentType);
         application.Salary = salary;
         application.Notes = Guard.Optional(notes, nameof(Notes), NotesMaxLength);
         application._statusHistory.Add(new StatusChange(application.Id, null, ApplicationStatus.Wishlist, null));
@@ -76,7 +75,7 @@ public class JobApplication : BaseEntity
         AllowedTransitions.TryGetValue(from, out var targets) && targets.Contains(to);
 
     public void UpdateDetails(
-        string company,
+        Guid companyId,
         string jobTitle,
         string? jobUrl,
         string? location,
@@ -84,7 +83,7 @@ public class JobApplication : BaseEntity
         EmploymentType employmentType)
     {
         EnsureOpen("edit");
-        ApplyDetails(company, jobTitle, jobUrl, location, workMode, employmentType);
+        ApplyDetails(companyId, jobTitle, jobUrl, location, workMode, employmentType);
         Touch();
     }
 
@@ -174,14 +173,14 @@ public class JobApplication : BaseEntity
     }
 
     private void ApplyDetails(
-        string company,
+        Guid companyId,
         string jobTitle,
         string? jobUrl,
         string? location,
         WorkMode workMode,
         EmploymentType employmentType)
     {
-        Company = Guard.Required(company, nameof(Company), CompanyMaxLength);
+        CompanyId = Guard.RequiredId(companyId, nameof(CompanyId));
         JobTitle = Guard.Required(jobTitle, nameof(JobTitle), JobTitleMaxLength);
         JobUrl = Guard.OptionalHttpUrl(jobUrl, nameof(JobUrl));
         Location = Guard.Optional(location, nameof(Location), LocationMaxLength);

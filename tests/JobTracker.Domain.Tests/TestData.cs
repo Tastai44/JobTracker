@@ -5,11 +5,12 @@ namespace JobTracker.Domain.Tests;
 
 internal static class TestData
 {
+    public static readonly Guid CompanyId = Guid.NewGuid();
     public static readonly DateOnly AppliedOn = new(2026, 11, 2);
     public static readonly DateTime InterviewAt = new(2026, 11, 10, 1, 0, 0, DateTimeKind.Utc);
 
     public static JobApplication NewApplication() =>
-        JobApplication.Create("Atlassian", "Graduate Software Engineer");
+        JobApplication.Create(CompanyId, "Graduate Software Engineer");
 
     public static JobApplication AppliedApplication()
     {

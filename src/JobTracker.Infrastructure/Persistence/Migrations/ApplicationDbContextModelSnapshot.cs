@@ -22,6 +22,65 @@ namespace JobTracker.Infrastructure.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("JobTracker.Domain.Entities.Company", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<string>("Industry")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("industry");
+
+                    b.Property<string>("Location")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("location");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("NormalizedName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("normalized_name");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)")
+                        .HasColumnName("notes");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<string>("Website")
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)")
+                        .HasColumnName("website");
+
+                    b.HasKey("Id")
+                        .HasName("pk_companies");
+
+                    b.HasIndex("NormalizedName")
+                        .IsUnique()
+                        .HasDatabaseName("ix_companies_normalized_name");
+
+                    b.ToTable("companies", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_companies_normalized_name_matches_name", "normalized_name = upper(btrim(name))");
+                        });
+                });
+
             modelBuilder.Entity("JobTracker.Domain.Entities.Interview", b =>
                 {
                     b.Property<Guid>("Id")
@@ -98,11 +157,9 @@ namespace JobTracker.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("closed_at_utc");
 
-                    b.Property<string>("Company")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)")
-                        .HasColumnName("company");
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
 
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone")
@@ -157,8 +214,8 @@ namespace JobTracker.Infrastructure.Persistence.Migrations
                     b.HasIndex("AppliedOn")
                         .HasDatabaseName("ix_job_applications_applied_on");
 
-                    b.HasIndex("Company")
-                        .HasDatabaseName("ix_job_applications_company");
+                    b.HasIndex("CompanyId")
+                        .HasDatabaseName("ix_job_applications_company_id");
 
                     b.HasIndex("CreatedAtUtc")
                         .HasDatabaseName("ix_job_applications_created_at_utc");
@@ -252,6 +309,13 @@ namespace JobTracker.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("JobTracker.Domain.Entities.JobApplication", b =>
                 {
+                    b.HasOne("JobTracker.Domain.Entities.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_job_applications_companies_company_id");
+
                     b.OwnsOne("JobTracker.Domain.ValueObjects.SalaryRange", "Salary", b1 =>
                         {
                             b1.Property<Guid>("JobApplicationId")

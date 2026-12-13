@@ -30,7 +30,6 @@ internal sealed class JobApplicationConfiguration : IEntityTypeConfiguration<Job
 
         builder.ConfigureBase();
 
-        builder.Property(a => a.Company).HasMaxLength(JobApplication.CompanyMaxLength).IsRequired();
         builder.Property(a => a.JobTitle).HasMaxLength(JobApplication.JobTitleMaxLength).IsRequired();
         builder.Property(a => a.JobUrl).HasMaxLength(2048);
         builder.Property(a => a.Location).HasMaxLength(JobApplication.LocationMaxLength);
@@ -51,6 +50,12 @@ internal sealed class JobApplicationConfiguration : IEntityTypeConfiguration<Job
         });
         builder.Navigation(a => a.Salary).IsRequired(false);
 
+        // Company is a separate aggregate: reference by id only, and never delete a company that still has applications.
+        builder.HasOne<Company>()
+            .WithMany()
+            .HasForeignKey(a => a.CompanyId)
+            .OnDelete(DeleteBehavior.Restrict);
+
         builder.HasMany(a => a.Interviews)
             .WithOne()
             .HasForeignKey(i => i.JobApplicationId)
@@ -69,6 +74,6 @@ internal sealed class JobApplicationConfiguration : IEntityTypeConfiguration<Job
         builder.HasIndex(a => a.Status);
         builder.HasIndex(a => a.AppliedOn);
         builder.HasIndex(a => a.CreatedAtUtc);
-        builder.HasIndex(a => a.Company);
+        // The company_id foreign key gets its own index by convention.
     }
 }

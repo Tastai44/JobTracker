@@ -1,11 +1,13 @@
+using JobTracker.Application.Common.Interfaces;
 using JobTracker.Domain.Entities;
 using JobTracker.Infrastructure.Persistence.Converters;
 using Microsoft.EntityFrameworkCore;
 
 namespace JobTracker.Infrastructure.Persistence;
 
-public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options) : DbContext(options)
+public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options) : DbContext(options), IApplicationDbContext
 {
+    public DbSet<Company> Companies => Set<Company>();
     public DbSet<JobApplication> JobApplications => Set<JobApplication>();
     public DbSet<Interview> Interviews => Set<Interview>();
     public DbSet<StatusChange> StatusChanges => Set<StatusChange>();

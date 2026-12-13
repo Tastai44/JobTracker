@@ -13,11 +13,22 @@ public class JobApplicationPersistenceTests(PostgresApiFactory factory)
     private static readonly DateOnly AppliedOn = new(2026, 11, 2);
     private static readonly DateTime InterviewAt = new(2026, 11, 10, 1, 0, 0, DateTimeKind.Utc);
 
+    // Company names are unique, and all tests share one database, so each test gets its own company.
+    private async Task<Guid> CreateCompanyAsync(string name)
+    {
+        var company = Company.Create($"{name} {Guid.NewGuid():N}");
+        await using var db = factory.CreateDbContext();
+        db.Companies.Add(company);
+        await db.SaveChangesAsync();
+        return company.Id;
+    }
+
     [Fact]
     public async Task Aggregate_RoundTripsWithChildrenAndValueObject()
     {
+        var companyId = await CreateCompanyAsync("Atlassian");
         var application = JobApplication.Create(
-            "Atlassian", "Graduate Software Engineer",
+            companyId, "Graduate Software Engineer",
             jobUrl: "https://example.com/jobs/1",
             location: "Sydney",
             workMode: WorkMode.Hybrid,
@@ -40,7 +51,7 @@ public class JobApplicationPersistenceTests(PostgresApiFactory factory)
                 .Include(a => a.StatusHistory)
                 .SingleAsync(a => a.Id == application.Id);
 
-            Assert.Equal("Atlassian", loaded.Company);
+            Assert.Equal(companyId, loaded.CompanyId);
             Assert.Equal(WorkMode.Hybrid, loaded.WorkMode);
             Assert.Equal(EmploymentType.Graduate, loaded.EmploymentType);
             Assert.Equal(ApplicationStatus.Interviewing, loaded.Status);
@@ -61,7 +72,7 @@ public class JobApplicationPersistenceTests(PostgresApiFactory factory)
     [Fact]
     public async Task Aggregate_WithoutSalary_LoadsNullSalary()
     {
-        var application = JobApplication.Create("Canva", "Backend Engineer");
+        var application = JobApplication.Create(await CreateCompanyAsync("Canva"), "Backend Engineer");
 
         await using (var db = factory.CreateDbContext())
         {
@@ -79,7 +90,7 @@ public class JobApplicationPersistenceTests(PostgresApiFactory factory)
     [Fact]
     public async Task AddingChildToTrackedAggregate_InsertsNewRows()
     {
-        var application = JobApplication.Create("Canva", "Backend Engineer");
+        var application = JobApplication.Create(await CreateCompanyAsync("Canva"), "Backend Engineer");
         application.MarkAsApplied(AppliedOn);
         await using (var db = factory.CreateDbContext())
         {
@@ -115,7 +126,7 @@ public class JobApplicationPersistenceTests(PostgresApiFactory factory)
     [Fact]
     public async Task DeletingApplication_CascadesToChildren()
     {
-        var application = JobApplication.Create("Atlassian", "Engineer");
+        var application = JobApplication.Create(await CreateCompanyAsync("Atlassian"), "Engineer");
         application.MarkAsApplied(AppliedOn);
         application.ScheduleInterview(InterviewType.Video, InterviewAt);
         await using (var db = factory.CreateDbContext())
@@ -144,7 +155,7 @@ public class JobApplicationPersistenceTests(PostgresApiFactory factory)
     [InlineData("status = 'Rejected'", "ck_job_applications_closed_at_matches_status")]
     public async Task CheckConstraints_RejectInvalidRows(string assignments, string expectedConstraint)
     {
-        var application = JobApplication.Create("Atlassian", "Engineer");
+        var application = JobApplication.Create(await CreateCompanyAsync("Atlassian"), "Engineer");
         await using var db = factory.CreateDbContext();
         db.JobApplications.Add(application);
         await db.SaveChangesAsync();

@@ -10,11 +10,11 @@ public class JobApplicationCreationTests
     [Fact]
     public void Create_WithValidData_StartsInWishlistWithHistoryEntry()
     {
-        var app = JobApplication.Create("  Canva  ", " Backend Developer ", "https://canva.com/careers/1",
+        var app = JobApplication.Create(TestData.CompanyId, " Backend Developer ", "https://canva.com/careers/1",
             "Sydney", WorkMode.Hybrid, EmploymentType.FullTime, SalaryRange.Create(90_000, 110_000), "Referral from Sam");
 
         Assert.NotEqual(Guid.Empty, app.Id);
-        Assert.Equal("Canva", app.Company);
+        Assert.Equal(TestData.CompanyId, app.CompanyId);
         Assert.Equal("Backend Developer", app.JobTitle);
         Assert.Equal(WorkMode.Hybrid, app.WorkMode);
         Assert.Equal(EmploymentType.FullTime, app.EmploymentType);
@@ -30,14 +30,13 @@ public class JobApplicationCreationTests
         Assert.Equal(app.Id, entry.JobApplicationId);
     }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void Create_WithoutCompany_Throws(string? company)
+    private static readonly Guid OtherCompanyId = Guid.NewGuid();
+
+    [Fact]
+    public void Create_WithoutCompany_Throws()
     {
-        var ex = Assert.Throws<DomainException>(() => JobApplication.Create(company!, "Developer"));
-        Assert.Contains("Company", ex.Message);
+        var ex = Assert.Throws<DomainException>(() => JobApplication.Create(Guid.Empty, "Developer"));
+        Assert.Contains("CompanyId", ex.Message);
     }
 
     [Theory]
@@ -46,15 +45,8 @@ public class JobApplicationCreationTests
     [InlineData("   ")]
     public void Create_WithoutJobTitle_Throws(string? title)
     {
-        var ex = Assert.Throws<DomainException>(() => JobApplication.Create("Canva", title!));
+        var ex = Assert.Throws<DomainException>(() => JobApplication.Create(TestData.CompanyId, title!));
         Assert.Contains("JobTitle", ex.Message);
-    }
-
-    [Fact]
-    public void Create_WithTooLongCompany_Throws()
-    {
-        var company = new string('x', JobApplication.CompanyMaxLength + 1);
-        Assert.Throws<DomainException>(() => JobApplication.Create(company, "Developer"));
     }
 
     [Theory]
@@ -63,13 +55,13 @@ public class JobApplicationCreationTests
     [InlineData("/relative/path")]
     public void Create_WithInvalidUrl_Throws(string url)
     {
-        Assert.Throws<DomainException>(() => JobApplication.Create("Canva", "Developer", jobUrl: url));
+        Assert.Throws<DomainException>(() => JobApplication.Create(TestData.CompanyId, "Developer", jobUrl: url));
     }
 
     [Fact]
     public void Create_WithBlankOptionalFields_StoresNull()
     {
-        var app = JobApplication.Create("Canva", "Developer", jobUrl: " ", location: "", notes: "  ");
+        var app = JobApplication.Create(TestData.CompanyId, "Developer", jobUrl: " ", location: "", notes: "  ");
 
         Assert.Null(app.JobUrl);
         Assert.Null(app.Location);
@@ -79,7 +71,7 @@ public class JobApplicationCreationTests
     [Fact]
     public void Create_WithUndefinedEnum_Throws()
     {
-        Assert.Throws<DomainException>(() => JobApplication.Create("Canva", "Developer", workMode: (WorkMode)99));
+        Assert.Throws<DomainException>(() => JobApplication.Create(TestData.CompanyId, "Developer", workMode: (WorkMode)99));
     }
 
     [Fact]
@@ -87,9 +79,9 @@ public class JobApplicationCreationTests
     {
         var app = TestData.NewApplication();
 
-        app.UpdateDetails("Google", "SWE", null, "Remote", WorkMode.Remote, EmploymentType.Contract);
+        app.UpdateDetails(OtherCompanyId, "SWE", null, "Remote", WorkMode.Remote, EmploymentType.Contract);
 
-        Assert.Equal("Google", app.Company);
+        Assert.Equal(OtherCompanyId, app.CompanyId);
         Assert.Equal("SWE", app.JobTitle);
         Assert.Equal(WorkMode.Remote, app.WorkMode);
         Assert.NotNull(app.UpdatedAtUtc);
@@ -101,7 +93,7 @@ public class JobApplicationCreationTests
         var app = TestData.InStatus(ApplicationStatus.Rejected);
 
         Assert.Throws<DomainException>(() =>
-            app.UpdateDetails("Google", "SWE", null, null, WorkMode.Remote, EmploymentType.FullTime));
+            app.UpdateDetails(OtherCompanyId, "SWE", null, null, WorkMode.Remote, EmploymentType.FullTime));
     }
 
     [Fact]

@@ -34,6 +34,7 @@ public class DatabaseConnectionTests(PostgresApiFactory factory)
     }
 
     [Theory]
+    [InlineData("companies")]
     [InlineData("job_applications")]
     [InlineData("interviews")]
     [InlineData("status_changes")]
