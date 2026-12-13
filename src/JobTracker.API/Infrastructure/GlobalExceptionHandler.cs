@@ -39,11 +39,25 @@ public sealed class GlobalExceptionHandler(IProblemDetailsService problemDetails
                 Title = "Conflict.",
                 Detail = ex.Message,
             },
+            // Valid on its own, but not in the aggregate's current state (e.g. an invalid status transition).
+            BusinessConflictException ex => new ProblemDetails
+            {
+                Status = StatusCodes.Status409Conflict,
+                Title = "Business rule conflict.",
+                Detail = ex.Message,
+            },
             DomainException ex => new ProblemDetails
             {
                 Status = StatusCodes.Status422UnprocessableEntity,
                 Title = "Business rule violated.",
                 Detail = ex.Message,
+            },
+            // Another request changed (or deleted) the same application between this request's read and its save.
+            DbUpdateConcurrencyException => new ProblemDetails
+            {
+                Status = StatusCodes.Status409Conflict,
+                Title = "Concurrency conflict.",
+                Detail = "The application was changed by another request. Reload it and try again.",
             },
             // A concurrent request beat the service's own check (e.g. two companies created with the same name).
             DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } } => new ProblemDetails

@@ -51,7 +51,7 @@ public class JobApplicationStatusTests
     {
         var app = TestData.InStatus(from);
 
-        var ex = Assert.Throws<DomainException>(() => app.ChangeStatus(to));
+        var ex = Assert.Throws<BusinessConflictException>(() => app.ChangeStatus(to));
 
         Assert.Contains($"from {from} to {to}", ex.Message);
         Assert.Equal(from, app.Status);
@@ -62,7 +62,7 @@ public class JobApplicationStatusTests
     {
         var app = TestData.AppliedApplication();
 
-        Assert.Throws<DomainException>(() => app.ChangeStatus(ApplicationStatus.Applied));
+        Assert.Throws<BusinessConflictException>(() => app.ChangeStatus(ApplicationStatus.Applied));
     }
 
     [Fact]
@@ -89,7 +89,7 @@ public class JobApplicationStatusTests
     {
         var app = TestData.AppliedApplication();
 
-        Assert.Throws<DomainException>(() => app.MarkAsApplied(TestData.AppliedOn));
+        Assert.Throws<BusinessConflictException>(() => app.MarkAsApplied(TestData.AppliedOn));
     }
 
     [Fact]

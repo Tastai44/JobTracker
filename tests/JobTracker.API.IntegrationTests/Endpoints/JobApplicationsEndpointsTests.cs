@@ -139,7 +139,7 @@ public class JobApplicationsEndpointsTests(PostgresApiFactory factory) : IAsyncL
 
         var invalid = await _client.PostJsonAsync($"/api/applications/{application.Id}/status",
             new ChangeStatusRequest(ApplicationStatus.Accepted));
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, invalid.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, invalid.StatusCode);
         Assert.Contains("Cannot change status from Applied to Accepted", (await invalid.ReadProblemAsync()).Detail);
 
         var rejected = await (await _client.PostJsonAsync($"/api/applications/{application.Id}/status",
@@ -159,7 +159,7 @@ public class JobApplicationsEndpointsTests(PostgresApiFactory factory) : IAsyncL
 
         var update = await _client.PutJsonAsync($"/api/applications/{application.Id}",
             new UpdateJobApplicationRequest(company.Id, "Changed"));
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, update.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, update.StatusCode);
 
         var notes = await _client.PutJsonAsync($"/api/applications/{application.Id}/notes",
             new UpdateNotesRequest("Withdrew after accepting another offer."));
@@ -210,5 +210,45 @@ public class JobApplicationsEndpointsTests(PostgresApiFactory factory) : IAsyncL
     public async Task Delete_UnknownId_Returns404()
     {
         Assert.Equal(HttpStatusCode.NotFound, (await _client.DeleteAsync($"/api/applications/{Guid.NewGuid()}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task StatusHistory_RecordsEveryTransitionInOrder_AndNotRejectedOnes()
+    {
+        var company = await CreateCompanyAsync();
+        var application = await CreateApplicationAsync(new CreateJobApplicationRequest(company.Id, "Engineer"));
+        var statusUrl = $"/api/applications/{application.Id}/status";
+
+        await _client.PostJsonAsync(statusUrl, new ChangeStatusRequest(ApplicationStatus.Applied, "Submitted"));
+        await _client.PostJsonAsync(statusUrl, new ChangeStatusRequest(ApplicationStatus.Offer));
+        var sameStatus = await _client.PostJsonAsync(statusUrl, new ChangeStatusRequest(ApplicationStatus.Offer));
+        var backwards = await _client.PostJsonAsync(statusUrl, new ChangeStatusRequest(ApplicationStatus.Applied));
+        await _client.PostJsonAsync(statusUrl, new ChangeStatusRequest(ApplicationStatus.Accepted, "Signed"));
+
+        Assert.Equal(HttpStatusCode.Conflict, sameStatus.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, backwards.StatusCode);
+        Assert.Contains("Allowed: Accepted, Declined, Rejected", (await backwards.ReadProblemAsync()).Detail);
+
+        var response = await _client.GetAsync($"/api/applications/{application.Id}/status-history");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var history = await response.ReadAsync<List<StatusChangeDto>>();
+
+        Assert.Equal(
+            [(null, ApplicationStatus.Wishlist), (ApplicationStatus.Wishlist, ApplicationStatus.Applied),
+             (ApplicationStatus.Applied, ApplicationStatus.Offer), (ApplicationStatus.Offer, ApplicationStatus.Accepted)],
+            history.Select(h => ((ApplicationStatus?)h.FromStatus, h.ToStatus)));
+        Assert.Equal("Submitted", history[1].Note);
+        Assert.Equal("Signed", history[3].Note);
+        Assert.True(history.Zip(history.Skip(1)).All(p => p.First.ChangedAtUtc <= p.Second.ChangedAtUtc));
+
+        var closed = await _client.PostJsonAsync(statusUrl, new ChangeStatusRequest(ApplicationStatus.Withdrawn));
+        Assert.Equal(HttpStatusCode.Conflict, closed.StatusCode);
+        Assert.Contains("none, the application is closed", (await closed.ReadProblemAsync()).Detail);
+    }
+
+    [Fact]
+    public async Task StatusHistory_UnknownApplication_Returns404()
+    {
+        Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync($"/api/applications/{Guid.NewGuid()}/status-history")).StatusCode);
     }
 }

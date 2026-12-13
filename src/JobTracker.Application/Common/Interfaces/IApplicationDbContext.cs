@@ -13,6 +13,7 @@ public interface IApplicationDbContext
     DbSet<JobApplication> JobApplications { get; }
     DbSet<Interview> Interviews { get; }
     DbSet<StatusChange> StatusChanges { get; }
+    DbSet<ApplicationNote> ApplicationNotes { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

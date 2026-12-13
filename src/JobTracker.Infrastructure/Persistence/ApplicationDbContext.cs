@@ -18,6 +18,7 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<JobApplication> JobApplications => Set<JobApplication>();
     public DbSet<Interview> Interviews => Set<Interview>();
     public DbSet<StatusChange> StatusChanges => Set<StatusChange>();
+    public DbSet<ApplicationNote> ApplicationNotes => Set<ApplicationNote>();
 
     /// <summary>
     /// The user whose data this context can see. EF Core reads it each time a query runs, so the cached model is shared
@@ -32,7 +33,7 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(ApplicationDbContext).Assembly);
 
         // Ownership: every query on these aggregates, including updates, deletes and counts, only sees the current
-        // user's rows. Interviews and status changes are reached only through their (filtered) job application.
+        // user's rows. Interviews, status changes and notes are reached only through their (filtered) job application.
         modelBuilder.Entity<Company>().HasQueryFilter(c => c.OwnerId == CurrentUserId);
         modelBuilder.Entity<JobApplication>().HasQueryFilter(a => a.OwnerId == CurrentUserId);
     }

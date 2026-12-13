@@ -8,6 +8,8 @@ namespace JobTracker.Infrastructure.Persistence.Configurations;
 
 internal sealed class JobApplicationConfiguration : IEntityTypeConfiguration<JobApplication>
 {
+    public const string ConcurrencyTokenProperty = "Version";
+
     public void Configure(EntityTypeBuilder<JobApplication> builder)
     {
         builder.ToTable("job_applications", t =>
@@ -78,6 +80,21 @@ internal sealed class JobApplicationConfiguration : IEntityTypeConfiguration<Job
             .HasForeignKey(s => s.JobApplicationId)
             .OnDelete(DeleteBehavior.Cascade);
         builder.Navigation(a => a.StatusHistory).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        builder.HasMany(a => a.NoteLog)
+            .WithOne()
+            .HasForeignKey(n => n.JobApplicationId)
+            .OnDelete(DeleteBehavior.Cascade);
+        builder.Navigation(a => a.NoteLog).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        // Optimistic concurrency on the aggregate root, using PostgreSQL's xmin system column (no schema change).
+        // Every change to the aggregate (including its interviews and notes) touches the root, so two requests that
+        // load the same version and both save it can't both win: e.g. two status changes from the same status.
+        builder.Property<uint>(ConcurrencyTokenProperty)
+            .HasColumnName("xmin")
+            .HasColumnType("xid")
+            .ValueGeneratedOnAddOrUpdate()
+            .IsConcurrencyToken();
 
         builder.Ignore(a => a.IsClosed);
 

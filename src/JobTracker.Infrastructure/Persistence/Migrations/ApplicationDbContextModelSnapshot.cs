@@ -22,6 +22,42 @@ namespace JobTracker.Infrastructure.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("JobTracker.Domain.Entities.ApplicationNote", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)")
+                        .HasColumnName("content");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<Guid>("JobApplicationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("job_application_id");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.HasKey("Id")
+                        .HasName("pk_application_notes");
+
+                    b.HasIndex("JobApplicationId", "CreatedAtUtc")
+                        .HasDatabaseName("ix_application_notes_job_application_id_created_at_utc");
+
+                    b.ToTable("application_notes", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_application_notes_content_not_blank", "btrim(content) <> ''");
+                        });
+                });
+
             modelBuilder.Entity("JobTracker.Domain.Entities.Company", b =>
                 {
                     b.Property<Guid>("Id")
@@ -212,6 +248,12 @@ namespace JobTracker.Infrastructure.Persistence.Migrations
                     b.Property<DateTime?>("UpdatedAtUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at_utc");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
 
                     b.Property<string>("WorkMode")
                         .IsRequired()
@@ -477,6 +519,16 @@ namespace JobTracker.Infrastructure.Persistence.Migrations
                     b.ToTable("user_tokens", (string)null);
                 });
 
+            modelBuilder.Entity("JobTracker.Domain.Entities.ApplicationNote", b =>
+                {
+                    b.HasOne("JobTracker.Domain.Entities.JobApplication", null)
+                        .WithMany("NoteLog")
+                        .HasForeignKey("JobApplicationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_application_notes_job_applications_job_application_id");
+                });
+
             modelBuilder.Entity("JobTracker.Domain.Entities.Company", b =>
                 {
                     b.HasOne("JobTracker.Infrastructure.Identity.ApplicationUser", null)
@@ -592,6 +644,8 @@ namespace JobTracker.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("JobTracker.Domain.Entities.JobApplication", b =>
                 {
                     b.Navigation("Interviews");
+
+                    b.Navigation("NoteLog");
 
                     b.Navigation("StatusHistory");
                 });

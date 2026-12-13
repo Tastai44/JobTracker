@@ -18,6 +18,7 @@ public interface IJobApplicationService
     Task<JobApplicationDto> UpdateAsync(Guid id, UpdateJobApplicationRequest request, CancellationToken cancellationToken = default);
     Task<JobApplicationDto> UpdateNotesAsync(Guid id, UpdateNotesRequest request, CancellationToken cancellationToken = default);
     Task<JobApplicationDto> ChangeStatusAsync(Guid id, ChangeStatusRequest request, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<StatusChangeDto>> GetStatusHistoryAsync(Guid id, CancellationToken cancellationToken = default);
     Task DeleteAsync(Guid id, CancellationToken cancellationToken = default);
 }
 
@@ -164,6 +165,21 @@ public sealed class JobApplicationService(
         await db.SaveChangesAsync(cancellationToken);
 
         return await GetAsync(id, cancellationToken);
+    }
+
+    /// <summary>Every status the application has been in, oldest first. The first entry has no <c>FromStatus</c>.</summary>
+    public async Task<IReadOnlyList<StatusChangeDto>> GetStatusHistoryAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        // Reached through the (owner-filtered) application, so another user's history is never returned.
+        var history = await db.JobApplications.AsNoTracking()
+            .Where(a => a.Id == id)
+            .Select(a => a.StatusHistory
+                .OrderBy(s => s.ChangedAtUtc)
+                .Select(s => new StatusChangeDto(s.Id, s.FromStatus, s.ToStatus, s.ChangedAtUtc, s.Note))
+                .ToList())
+            .SingleOrDefaultAsync(cancellationToken);
+
+        return history ?? throw new NotFoundException(nameof(JobApplication), id);
     }
 
     public async Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)

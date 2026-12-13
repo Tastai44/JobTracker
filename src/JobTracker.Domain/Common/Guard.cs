@@ -46,6 +46,14 @@ internal static class Guard
         return url;
     }
 
+    /// <summary>Local times are converted to UTC; unspecified ones are taken to be UTC already.</summary>
+    public static DateTime Utc(DateTime value) => value.Kind switch
+    {
+        DateTimeKind.Utc => value,
+        DateTimeKind.Local => value.ToUniversalTime(),
+        _ => DateTime.SpecifyKind(value, DateTimeKind.Utc),
+    };
+
     public static TEnum DefinedEnum<TEnum>(TEnum value, string fieldName) where TEnum : struct, Enum
     {
         if (!Enum.IsDefined(value))

@@ -22,16 +22,20 @@ public class Interview : BaseEntity
     internal Interview(Guid jobApplicationId, InterviewType type, DateTime scheduledAtUtc, string? location, string? notes)
     {
         JobApplicationId = jobApplicationId;
-        Type = Guard.DefinedEnum(type, nameof(Type));
-        ScheduledAtUtc = scheduledAtUtc;
-        Location = Guard.Optional(location, nameof(Location), LocationMaxLength);
-        Notes = Guard.Optional(notes, nameof(Notes), NotesMaxLength);
+        Apply(type, scheduledAtUtc, location, notes);
     }
 
     internal void Reschedule(DateTime scheduledAtUtc)
     {
         EnsurePending("reschedule");
         ScheduledAtUtc = scheduledAtUtc;
+        Touch();
+    }
+
+    internal void Update(InterviewType type, DateTime scheduledAtUtc, string? location, string? notes)
+    {
+        EnsurePending("edit");
+        Apply(type, scheduledAtUtc, location, notes);
         Touch();
     }
 
@@ -48,9 +52,17 @@ public class Interview : BaseEntity
         Touch();
     }
 
+    private void Apply(InterviewType type, DateTime scheduledAtUtc, string? location, string? notes)
+    {
+        Type = Guard.DefinedEnum(type, nameof(Type));
+        ScheduledAtUtc = scheduledAtUtc;
+        Location = Guard.Optional(location, nameof(Location), LocationMaxLength);
+        Notes = Guard.Optional(notes, nameof(Notes), NotesMaxLength);
+    }
+
     private void EnsurePending(string action)
     {
         if (!IsPending)
-            throw new DomainException($"Cannot {action} an interview that is already {Outcome}.");
+            throw new BusinessConflictException($"Cannot {action} an interview that is already {Outcome}.");
     }
 }

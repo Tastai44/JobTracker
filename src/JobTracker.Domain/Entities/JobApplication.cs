@@ -29,6 +29,7 @@ public class JobApplication : BaseEntity
 
     private readonly List<Interview> _interviews = [];
     private readonly List<StatusChange> _statusHistory = [];
+    private readonly List<ApplicationNote> _noteLog = [];
 
     /// <summary>The user who owns this application. Set once at creation; always the same as its company's owner.</summary>
     public Guid OwnerId { get; private set; }
@@ -47,6 +48,9 @@ public class JobApplication : BaseEntity
 
     public IReadOnlyCollection<Interview> Interviews => _interviews.AsReadOnly();
     public IReadOnlyCollection<StatusChange> StatusHistory => _statusHistory.AsReadOnly();
+
+    /// <summary>Timestamped notes, separate from the single free-text <see cref="Notes"/> field.</summary>
+    public IReadOnlyCollection<ApplicationNote> NoteLog => _noteLog.AsReadOnly();
 
     public bool IsClosed => IsTerminal(Status);
 
@@ -130,8 +134,10 @@ public class JobApplication : BaseEntity
         string? notes = null)
     {
         if (Status is not (ApplicationStatus.Applied or ApplicationStatus.Interviewing))
-            throw new DomainException($"Interviews can only be scheduled for Applied or Interviewing applications (current status: {Status}).");
+            throw new BusinessConflictException($"Interviews can only be scheduled for Applied or Interviewing applications (current status: {Status}).");
+        scheduledAtUtc = Guard.Utc(scheduledAtUtc);
         EnsureNotBeforeApplied(scheduledAtUtc);
+        EnsureNoClash(scheduledAtUtc, exceptInterviewId: null);
 
         var interview = new Interview(Id, type, scheduledAtUtc, location, notes);
         _interviews.Add(interview);
@@ -147,8 +153,39 @@ public class JobApplication : BaseEntity
     public void RescheduleInterview(Guid interviewId, DateTime scheduledAtUtc)
     {
         EnsureOpen("reschedule an interview for");
+        var interview = FindInterview(interviewId);
+        scheduledAtUtc = Guard.Utc(scheduledAtUtc);
         EnsureNotBeforeApplied(scheduledAtUtc);
-        FindInterview(interviewId).Reschedule(scheduledAtUtc);
+        EnsureNoClash(scheduledAtUtc, interviewId);
+        interview.Reschedule(scheduledAtUtc);
+        Touch();
+    }
+
+    /// <summary>Replaces the details of a pending interview on an open application.</summary>
+    public void UpdateInterview(
+        Guid interviewId,
+        InterviewType type,
+        DateTime scheduledAtUtc,
+        string? location,
+        string? notes)
+    {
+        EnsureOpen("edit an interview for");
+        var interview = FindInterview(interviewId);
+        scheduledAtUtc = Guard.Utc(scheduledAtUtc);
+        EnsureNotBeforeApplied(scheduledAtUtc);
+        EnsureNoClash(scheduledAtUtc, interviewId);
+        interview.Update(type, scheduledAtUtc, location, notes);
+        Touch();
+    }
+
+    /// <summary>
+    /// Deletes an interview, e.g. one entered by mistake. To record that an interview didn't happen, set its outcome
+    /// to Cancelled instead. The application's status is not changed.
+    /// </summary>
+    public void RemoveInterview(Guid interviewId)
+    {
+        EnsureOpen("remove an interview from");
+        _interviews.Remove(FindInterview(interviewId));
         Touch();
     }
 
@@ -158,13 +195,35 @@ public class JobApplication : BaseEntity
         Touch();
     }
 
+    /// <summary>Adds a note to the log. Allowed on closed applications too, e.g. for feedback or reflections.</summary>
+    public ApplicationNote AddNote(string content)
+    {
+        var note = new ApplicationNote(Id, content);
+        _noteLog.Add(note);
+        Touch();
+        return note;
+    }
+
+    public void EditNote(Guid noteId, string content)
+    {
+        FindNote(noteId).Edit(content);
+        Touch();
+    }
+
+    public void RemoveNote(Guid noteId)
+    {
+        _noteLog.Remove(FindNote(noteId));
+        Touch();
+    }
+
     private void TransitionTo(ApplicationStatus newStatus, string? note)
     {
         Guard.DefinedEnum(newStatus, "Status");
         if (newStatus == Status)
-            throw new DomainException($"Application is already {Status}.");
+            throw new BusinessConflictException($"Application is already {Status}.");
         if (!CanTransition(Status, newStatus))
-            throw new DomainException($"Cannot change status from {Status} to {newStatus}.");
+            throw new BusinessConflictException(
+                $"Cannot change status from {Status} to {newStatus}. Allowed: {DescribeAllowed(Status)}.");
 
         var trimmedNote = Guard.Optional(note, "Note", NotesMaxLength);
         _statusHistory.Add(new StatusChange(Id, Status, newStatus, trimmedNote));
@@ -196,15 +255,33 @@ public class JobApplication : BaseEntity
         EmploymentType = Guard.DefinedEnum(employmentType, nameof(EmploymentType));
     }
 
+    private static string DescribeAllowed(ApplicationStatus from) =>
+        AllowedTransitions[from] is { Length: > 0 } targets ? string.Join(", ", targets) : "none, the application is closed";
+
     private Interview FindInterview(Guid interviewId) =>
         _interviews.FirstOrDefault(i => i.Id == interviewId)
         ?? throw new DomainException($"Interview {interviewId} was not found on this application.");
 
+    private ApplicationNote FindNote(Guid noteId) =>
+        _noteLog.FirstOrDefault(n => n.Id == noteId)
+        ?? throw new DomainException($"Note {noteId} was not found on this application.");
+
     private void EnsureOpen(string action)
     {
         if (IsClosed)
-            throw new DomainException($"Cannot {action} an application that is {Status}.");
+            throw new BusinessConflictException($"Cannot {action} an application that is {Status}.");
     }
+
+    /// <summary>Two pending interviews of the same application can't start in the same minute.</summary>
+    private void EnsureNoClash(DateTime scheduledAtUtc, Guid? exceptInterviewId)
+    {
+        var minute = TruncateToMinute(scheduledAtUtc);
+        if (_interviews.Any(i => i.IsPending && i.Id != exceptInterviewId && TruncateToMinute(i.ScheduledAtUtc) == minute))
+            throw new BusinessConflictException($"Another interview is already scheduled at {minute:yyyy-MM-dd HH:mm} UTC.");
+    }
+
+    private static DateTime TruncateToMinute(DateTime value) =>
+        new(value.Ticks - value.Ticks % TimeSpan.TicksPerMinute, value.Kind);
 
     private void EnsureNotBeforeApplied(DateTime scheduledAtUtc)
     {

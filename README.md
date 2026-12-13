@@ -22,6 +22,7 @@ tests/
 - **JobApplication** (aggregate root): owner, company (by id), job title, URL, location, work mode, employment type,
   salary range, notes, status, applied date, interviews and status history.
 - **Interview**: type, scheduled time, location, notes and outcome. Managed only through its `JobApplication`.
+- **ApplicationNote**: a timestamped entry in an application's note log (separate from the single `notes` field). Managed only through its `JobApplication`.
 - **StatusChange**: audit record of each status transition.
 - **SalaryRange** (value object): optional min/max with a 3-letter ISO currency code.
 
@@ -39,12 +40,14 @@ Business rules:
 
 - A company name and a job title are required (max 200 characters each); an application must reference an existing company; the job URL must be an absolute http/https URL.
 - Only the transitions above are allowed. Accepted, Declined, Rejected and Withdrawn are terminal (closed).
-- Every transition is recorded in the status history.
+- Every transition is recorded in the status history (from, to, time, optional note); rejected transitions are not.
 - Interviews can only be scheduled while Applied or Interviewing. Scheduling the first one moves the application to Interviewing.
 - Interviews cannot be scheduled before the applied date.
+- Two pending interviews of the same application can't start in the same minute.
+- Only pending interviews can be edited or rescheduled; interviews can only be edited or deleted while the application is open.
 - An interview's outcome can be recorded once; after that it can't be rescheduled.
 - Closing an application cancels its pending interviews.
-- Closed applications can't be edited, except for notes.
+- Closed applications can't be edited, except for notes (the `notes` field and the note log).
 - A company can't be deleted while it still has applications.
 
 ## Database
@@ -59,13 +62,15 @@ PostgreSQL 17 via EF Core (Npgsql) with snake_case naming. Schema lives in
 | `job_applications` | Aggregate root. FK `owner_id` → `users`, cascade delete. FK `(company_id, owner_id)` → `companies(id, owner_id)`, no action on delete, so an application's company always has the same owner. `SalaryRange` is an owned type (`salary_min`, `salary_max`, `salary_currency`). |
 | `interviews`       | FK `job_application_id` → `job_applications`, cascade delete.                            |
 | `status_changes`   | FK `job_application_id` → `job_applications`, cascade delete.                            |
+| `application_notes`| FK `job_application_id` → `job_applications`, cascade delete. Content can't be blank (check constraint). |
 
 - Enums are stored as strings, each limited to known values by a check constraint.
 - Check constraints also cover the salary range (non-negative, min ≤ max, 3-letter uppercase currency),
   `closed_at_utc` being set exactly when the status is terminal, and status changes that go from one status to a different one.
 - Indexes: `job_applications(status | applied_on | created_at_utc | company_id)`,
   `interviews(job_application_id, scheduled_at_utc)`, partial `interviews(scheduled_at_utc) WHERE outcome = 'Pending'`,
-  `status_changes(job_application_id, changed_at_utc)`.
+  `status_changes(job_application_id, changed_at_utc)`, `application_notes(job_application_id, created_at_utc)`.
+- `job_applications` uses PostgreSQL's `xmin` system column as an optimistic concurrency token (no extra column).
 - All `DateTime` values are stored as `timestamp with time zone` in UTC.
 
 ## Getting started
@@ -136,9 +141,23 @@ All routes except register and login need a bearer token, and only ever return o
 | GET    | `/api/applications/{id}`           | Get one, with interviews, status history and allowed next statuses           |
 | POST   | `/api/applications`                | Create (Wishlist, or Applied when `appliedOn` is set)                        |
 | PUT    | `/api/applications/{id}`           | Replace details, salary and notes (open applications only)                   |
-| PUT    | `/api/applications/{id}/notes`     | Update notes only (also works on closed applications)                        |
-| POST   | `/api/applications/{id}/status`    | Change status following the workflow                                         |
-| DELETE | `/api/applications/{id}`           | Delete, with its interviews and history                                      |
+| PUT    | `/api/applications/{id}/notes`     | Set the free-text `notes` field only (also works on closed applications)     |
+| POST   | `/api/applications/{id}/status`    | Change status following the workflow (409 if not allowed from the current one) |
+| GET    | `/api/applications/{id}/status-history` | Every status change, oldest first                                       |
+| DELETE | `/api/applications/{id}`           | Delete, with its interviews, notes and history                               |
+| GET    | `/api/applications/{id}/interviews` | List, earliest first                                                        |
+| GET    | `/api/applications/{id}/interviews/{interviewId}` | Get one                                                       |
+| POST   | `/api/applications/{id}/interviews` | Schedule (Applied or Interviewing only; the first moves it to Interviewing)  |
+| PUT    | `/api/applications/{id}/interviews/{interviewId}` | Replace type, time, location and notes of a pending interview |
+| POST   | `/api/applications/{id}/interviews/{interviewId}/outcome` | Record Passed, Failed or Cancelled (once)             |
+| DELETE | `/api/applications/{id}/interviews/{interviewId}` | Delete one entered by mistake (open applications only)        |
+| GET    | `/api/applications/{id}/notes`     | Note log, newest first                                                       |
+| GET    | `/api/applications/{id}/notes/{noteId}` | Get one                                                                 |
+| POST   | `/api/applications/{id}/notes`     | Add a note `{ "content": "..." }` (also on closed applications)              |
+| PUT    | `/api/applications/{id}/notes/{noteId}` | Edit a note                                                             |
+| DELETE | `/api/applications/{id}/notes/{noteId}` | Delete a note                                                           |
+
+Interview times are UTC; a time sent with an offset (e.g. `+11:00`) is converted, and one without an offset is taken as UTC.
 
 Errors are returned as RFC 7807 problem details:
 
@@ -146,9 +165,19 @@ Errors are returned as RFC 7807 problem details:
 |--------|-----------------------------------------------------------------------------------|
 | 400    | FluentValidation failure (field errors keyed by camelCase JSON path) or malformed JSON |
 | 401    | Missing, invalid or expired token; wrong email or password                        |
-| 404    | Unknown id, or one that belongs to another user                                   |
-| 409    | Duplicate company name or email, or deleting a company that has applications      |
-| 422    | Domain rule violated, e.g. an invalid status transition or editing a closed application |
+| 404    | Unknown id, or one that belongs to another user (including interviews and notes)  |
+| 409    | Conflict with the current state: duplicate company name or email; deleting a company that has applications; a status transition not allowed from the current status (the message lists the allowed ones); editing a closed application or a finished interview; scheduling in a Wishlist/Offer/closed application; two interviews at the same time; or another request changed the application first |
+| 422    | Domain rule violated by the input itself, e.g. an interview before the applied date |
+
+### Business conflicts and concurrency
+
+The domain throws `BusinessConflictException` (a `DomainException`) when a request is valid on its own but not in the
+application's current state; the API returns **409**. Other domain rule violations return **422**.
+
+Requests that change an application load it, apply the change through the aggregate, then save. The save is checked
+against the version that was loaded (PostgreSQL `xmin`), and every change, including to interviews and notes, updates
+the application row. If another request changed the application in between, nothing is saved and the API returns
+**409**, so two concurrent status changes can't both be recorded from the same starting status. Reload and retry.
 
 ### Migrations
 

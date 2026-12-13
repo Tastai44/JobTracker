@@ -32,3 +32,38 @@ Authorization: Bearer {{token}}
 Accept: application/json
 
 ###
+
+### Interviews, notes and status history: set an application id from GET /api/applications
+@applicationId = 00000000-0000-0000-0000-000000000000
+
+POST {{JobTracker.API_HostAddress}}/api/applications/{{applicationId}}/interviews
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "type": "PhoneScreen",
+  "scheduledAtUtc": "2026-12-20T01:00:00Z",
+  "location": "Zoom"
+}
+
+###
+
+GET {{JobTracker.API_HostAddress}}/api/applications/{{applicationId}}/interviews
+Authorization: Bearer {{token}}
+
+###
+
+POST {{JobTracker.API_HostAddress}}/api/applications/{{applicationId}}/notes
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "content": "Recruiter said to expect feedback by Friday."
+}
+
+###
+
+GET {{JobTracker.API_HostAddress}}/api/applications/{{applicationId}}/status-history
+Authorization: Bearer {{token}}
+
+###

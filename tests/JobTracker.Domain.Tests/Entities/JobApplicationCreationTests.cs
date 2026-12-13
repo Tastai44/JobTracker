@@ -100,7 +100,7 @@ public class JobApplicationCreationTests
     {
         var app = TestData.InStatus(ApplicationStatus.Rejected);
 
-        Assert.Throws<DomainException>(() =>
+        Assert.Throws<BusinessConflictException>(() =>
             app.UpdateDetails(OtherCompanyId, "SWE", null, null, WorkMode.Remote, EmploymentType.FullTime));
     }
 
@@ -109,7 +109,7 @@ public class JobApplicationCreationTests
     {
         var app = TestData.InStatus(ApplicationStatus.Withdrawn);
 
-        Assert.Throws<DomainException>(() => app.SetSalary(SalaryRange.Create(1, 2)));
+        Assert.Throws<BusinessConflictException>(() => app.SetSalary(SalaryRange.Create(1, 2)));
     }
 
     [Fact]

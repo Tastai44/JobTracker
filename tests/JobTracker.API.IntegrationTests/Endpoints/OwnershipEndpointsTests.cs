@@ -2,7 +2,9 @@ using System.Net;
 using JobTracker.API.IntegrationTests.Infrastructure;
 using JobTracker.Application.Common.Models;
 using JobTracker.Application.Companies;
+using JobTracker.Application.Interviews;
 using JobTracker.Application.JobApplications;
+using JobTracker.Application.Notes;
 using JobTracker.Domain.Enums;
 using static JobTracker.API.IntegrationTests.Infrastructure.ApiJson;
 
@@ -142,5 +144,31 @@ public class OwnershipEndpointsTests(PostgresApiFactory factory) : IAsyncLifetim
 
         Assert.Equal(0, bobCompany.ApplicationCount);
         Assert.Equal(1, (await (await _alice.GetAsync($"/api/companies/{_aliceCompany.Id}")).ReadAsync<CompanyDto>()).ApplicationCount);
+    }
+
+    [Fact]
+    public async Task InterviewsNotesAndHistory_OfAnotherUsersApplication_Return404()
+    {
+        var id = _aliceApplication.Id;
+        await _alice.PostJsonAsync($"/api/applications/{id}/status", new ChangeStatusRequest(ApplicationStatus.Applied));
+        var interview = await (await _alice.PostJsonAsync($"/api/applications/{id}/interviews",
+            new ScheduleInterviewRequest(InterviewType.Video, DateTime.UtcNow.AddDays(3)))).ReadAsync<InterviewDto>();
+        var note = await (await _alice.PostJsonAsync($"/api/applications/{id}/notes", new ApplicationNoteRequest("Private")))
+            .ReadAsync<ApplicationNoteDto>();
+
+        Assert.Equal(HttpStatusCode.NotFound, (await _bob.GetAsync($"/api/applications/{id}/status-history")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _bob.GetAsync($"/api/applications/{id}/interviews")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _bob.GetAsync($"/api/applications/{id}/notes")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _bob.PostJsonAsync($"/api/applications/{id}/interviews",
+            new ScheduleInterviewRequest(InterviewType.Video, DateTime.UtcNow.AddDays(4)))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _bob.PostJsonAsync($"/api/applications/{id}/interviews/{interview.Id}/outcome",
+            new RecordInterviewOutcomeRequest(InterviewOutcome.Failed))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _bob.PostJsonAsync($"/api/applications/{id}/notes", new ApplicationNoteRequest("x"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _bob.DeleteAsync($"/api/applications/{id}/notes/{note.Id}")).StatusCode);
+
+        // Alice's data is untouched.
+        Assert.Equal(InterviewOutcome.Pending,
+            (await (await _alice.GetAsync($"/api/applications/{id}/interviews/{interview.Id}")).ReadAsync<InterviewDto>()).Outcome);
+        Assert.Single(await (await _alice.GetAsync($"/api/applications/{id}/notes")).ReadAsync<List<ApplicationNoteDto>>());
     }
 }

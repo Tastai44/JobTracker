@@ -42,7 +42,7 @@ public class InterviewTests
     {
         var app = TestData.InStatus(status);
 
-        Assert.Throws<DomainException>(() => app.ScheduleInterview(InterviewType.Video, DateTime.UtcNow.AddDays(1)));
+        Assert.Throws<BusinessConflictException>(() => app.ScheduleInterview(InterviewType.Video, DateTime.UtcNow.AddDays(1)));
     }
 
     [Fact]
@@ -81,7 +81,7 @@ public class InterviewTests
         var interview = app.Interviews.Single();
         app.RecordInterviewOutcome(interview.Id, InterviewOutcome.Passed);
 
-        Assert.Throws<DomainException>(() => app.RescheduleInterview(interview.Id, TestData.InterviewAt.AddDays(1)));
+        Assert.Throws<BusinessConflictException>(() => app.RescheduleInterview(interview.Id, TestData.InterviewAt.AddDays(1)));
     }
 
     [Fact]
@@ -124,6 +124,127 @@ public class InterviewTests
         var id = app.Interviews.Single().Id;
         app.RecordInterviewOutcome(id, InterviewOutcome.Passed);
 
-        Assert.Throws<DomainException>(() => app.RecordInterviewOutcome(id, InterviewOutcome.Failed));
+        Assert.Throws<BusinessConflictException>(() => app.RecordInterviewOutcome(id, InterviewOutcome.Failed));
+    }
+
+    [Fact]
+    public void ScheduleInterview_InSameMinuteAsPendingOne_ThrowsConflict()
+    {
+        var app = TestData.InterviewingApplication();
+
+        var ex = Assert.Throws<BusinessConflictException>(() =>
+            app.ScheduleInterview(InterviewType.Technical, TestData.InterviewAt.AddSeconds(30)));
+
+        Assert.Contains("already scheduled", ex.Message);
+        Assert.Single(app.Interviews);
+    }
+
+    [Fact]
+    public void ScheduleInterview_AtTimeOfFinishedInterview_IsAllowed()
+    {
+        var app = TestData.InterviewingApplication();
+        app.RecordInterviewOutcome(app.Interviews.Single().Id, InterviewOutcome.Cancelled);
+
+        app.ScheduleInterview(InterviewType.PhoneScreen, TestData.InterviewAt);
+
+        Assert.Equal(2, app.Interviews.Count);
+    }
+
+    [Fact]
+    public void ScheduleInterview_ComparesLocalTimesInUtc()
+    {
+        var app = TestData.InterviewingApplication();
+        var sameInstantAsLocal = TestData.InterviewAt.ToLocalTime();
+
+        Assert.Throws<BusinessConflictException>(() => app.ScheduleInterview(InterviewType.Video, sameInstantAsLocal));
+    }
+
+    [Fact]
+    public void UpdateInterview_ReplacesDetails()
+    {
+        var app = TestData.InterviewingApplication();
+        var interview = app.Interviews.Single();
+        var newTime = TestData.InterviewAt.AddDays(1);
+
+        app.UpdateInterview(interview.Id, InterviewType.Panel, newTime, " Office ", null);
+
+        Assert.Equal(InterviewType.Panel, interview.Type);
+        Assert.Equal(newTime, interview.ScheduledAtUtc);
+        Assert.Equal("Office", interview.Location);
+        Assert.Null(interview.Notes);
+        Assert.NotNull(interview.UpdatedAtUtc);
+    }
+
+    [Fact]
+    public void UpdateInterview_KeepingItsOwnTime_IsNotAClash()
+    {
+        var app = TestData.InterviewingApplication();
+        var interview = app.Interviews.Single();
+
+        app.UpdateInterview(interview.Id, InterviewType.Video, TestData.InterviewAt, null, "Moved to video");
+
+        Assert.Equal(InterviewType.Video, interview.Type);
+    }
+
+    [Fact]
+    public void UpdateInterview_ClashingWithAnother_ThrowsConflict()
+    {
+        var app = TestData.InterviewingApplication();
+        var second = app.ScheduleInterview(InterviewType.Technical, TestData.InterviewAt.AddDays(3));
+
+        Assert.Throws<BusinessConflictException>(() =>
+            app.UpdateInterview(second.Id, InterviewType.Technical, TestData.InterviewAt, null, null));
+    }
+
+    [Fact]
+    public void UpdateInterview_AfterOutcome_ThrowsConflict()
+    {
+        var app = TestData.InterviewingApplication();
+        var interview = app.Interviews.Single();
+        app.RecordInterviewOutcome(interview.Id, InterviewOutcome.Failed);
+
+        Assert.Throws<BusinessConflictException>(() =>
+            app.UpdateInterview(interview.Id, InterviewType.Video, TestData.InterviewAt, null, null));
+    }
+
+    [Fact]
+    public void UpdateInterview_OnClosedApplication_ThrowsConflict()
+    {
+        var app = TestData.InterviewingApplication();
+        var interview = app.Interviews.Single();
+        app.ChangeStatus(ApplicationStatus.Rejected);
+
+        Assert.Throws<BusinessConflictException>(() =>
+            app.UpdateInterview(interview.Id, InterviewType.Video, TestData.InterviewAt, null, null));
+    }
+
+    [Fact]
+    public void RemoveInterview_DeletesItAndKeepsStatus()
+    {
+        var app = TestData.InterviewingApplication();
+
+        app.RemoveInterview(app.Interviews.Single().Id);
+
+        Assert.Empty(app.Interviews);
+        Assert.Equal(ApplicationStatus.Interviewing, app.Status);
+    }
+
+    [Fact]
+    public void RemoveInterview_OnClosedApplication_ThrowsConflict()
+    {
+        var app = TestData.InterviewingApplication();
+        app.ChangeStatus(ApplicationStatus.Withdrawn);
+
+        Assert.Throws<BusinessConflictException>(() => app.RemoveInterview(app.Interviews.Single().Id));
+    }
+
+    [Fact]
+    public void ClosingApplication_CancelsPendingInterviews()
+    {
+        var app = TestData.InterviewingApplication();
+
+        app.ChangeStatus(ApplicationStatus.Rejected);
+
+        Assert.Equal(InterviewOutcome.Cancelled, app.Interviews.Single().Outcome);
     }
 }
