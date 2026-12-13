@@ -1,25 +1,58 @@
 # JobTracker
 
-A job application tracker built with ASP.NET Core (.NET 9) following Clean Architecture.
+[![CI](https://github.com/Tastai44/JobTracker/actions/workflows/ci.yml/badge.svg)](https://github.com/Tastai44/JobTracker/actions/workflows/ci.yml)
+![.NET 9](https://img.shields.io/badge/.NET-9.0-512BD4?logo=dotnet)
+![PostgreSQL 17](https://img.shields.io/badge/PostgreSQL-17-4169E1?logo=postgresql&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white)
 
-## Solution structure
+A REST API for keeping track of a job search: the companies you apply to, each application as it moves from wishlist
+to offer, the interviews along the way, notes, and a dashboard of how the search is going.
 
-```
-src/
-  JobTracker.Domain          Entities, enums, value objects and business rules (no dependencies)
-  JobTracker.Application     Use cases and interfaces (→ Domain)
-  JobTracker.Infrastructure  Persistence and external services (→ Application, Domain)
-  JobTracker.API             HTTP API / composition root (→ Application, Infrastructure)
-tests/
-  JobTracker.Domain.Tests
-  JobTracker.Application.Tests
-  JobTracker.API.IntegrationTests
-postman/                     Postman collection and local environment
-deploy/                      Production Docker Compose stack, Caddy (HTTPS) config, environment template
-.github/workflows/ci.yml     Build, test, and publish the container image
-Dockerfile                   API image
-docker-compose.yml           Local stack: PostgreSQL (+ the API in a container)
-```
+It's built with ASP.NET Core 9 and PostgreSQL following Clean Architecture. The business rules (such as which status
+changes are allowed, or when an interview can be scheduled) live in a domain model with no framework dependencies.
+Every user sees only their own data. The API is covered by 437 automated tests, documented with OpenAPI and a
+Postman collection, and ships as a Docker image with an HTTPS-ready production stack.
+
+> **Live API:** not deployed yet. See [Deployment](#deployment) to run your own; once it's live, Swagger UI is at
+> `https://<your-domain>/swagger`.
+
+**Contents:** [Features](#features) · [Technology stack](#technology-stack) · [Architecture](#architecture) ·
+[Database](#database) · [Installation](#installation) · [Environment variables](#environment-variables) ·
+[API documentation](#api-documentation) · [Postman collection](#postman-collection) · [Testing](#testing) ·
+[Deployment](#deployment) · [Screenshots](#screenshots) · [Development checklist](docs/checklist/README.md)
+
+## Features
+
+- **Accounts and security**: registration and login with ASP.NET Core Identity and JWT bearer tokens; account lockout
+  after repeated failures; per-IP rate limiting on sign-in; every user sees only their own data (another user's ids
+  return 404).
+- **Companies**: create, edit and delete the employers you apply to; names are unique per user, ignoring case.
+- **Applications**: job title, link, location, work mode, employment type and salary range, moving through an
+  enforced status workflow (Wishlist → Applied → Interviewing → Offer → Accepted, plus Rejected, Declined and
+  Withdrawn), with the full status history recorded.
+- **Interviews**: schedule, reschedule and record outcomes; clashes and interviews before the applied date are
+  rejected; the first interview moves an application to Interviewing; upcoming interviews across all applications.
+- **Notes**: a timestamped note log per application, editable even after the application is closed.
+- **Search, filters, sorting and paging** on every list, backed by indexes (including trigram indexes for search).
+- **Dashboard**: totals, counts per status, response, interview and offer rates, interview outcomes, applications
+  per month and the next interviews.
+- **Consistent errors**: RFC 7807 problem details for every error, field-level validation messages, 409 for
+  business-rule conflicts, and optimistic concurrency so simultaneous edits can't overwrite each other.
+- **Documentation**: OpenAPI document with Swagger UI, and a Postman collection that runs every endpoint end to end.
+- **Quality and delivery**: 437 domain, service and integration tests (against real PostgreSQL); Docker image;
+  production Compose stack with automatic HTTPS; GitHub Actions CI that tests and publishes the image.
+
+## Technology stack
+
+| Area | Technology |
+|------|------------|
+| Runtime and web | .NET 9, ASP.NET Core 9 (controllers), built-in rate limiting |
+| Data | PostgreSQL 17, Entity Framework Core 9, Npgsql 9, `pg_trgm` |
+| Authentication | ASP.NET Core Identity, JWT bearer tokens (HMAC-SHA256) |
+| Validation | FluentValidation 12 |
+| API documentation | Microsoft.AspNetCore.OpenApi (OpenAPI 3), Swagger UI |
+| Testing | xUnit, Testcontainers (PostgreSQL), `WebApplicationFactory`, SQLite in memory, `FakeTimeProvider`, Postman / Newman |
+| Delivery | Docker (multi-stage Alpine image), Docker Compose, Caddy 2 (HTTPS via Let's Encrypt), GitHub Actions, GitHub Container Registry |
 
 ## Architecture
 
@@ -75,6 +108,25 @@ flowchart LR
     GH["GitHub Actions"] -. "tests, then image to ghcr.io" .-> API
 ```
 
+### Solution structure
+
+```
+src/
+  JobTracker.Domain          Entities, enums, value objects and business rules (no dependencies)
+  JobTracker.Application     Use cases and interfaces (→ Domain)
+  JobTracker.Infrastructure  Persistence and external services (→ Application, Domain)
+  JobTracker.API             HTTP API / composition root (→ Application, Infrastructure)
+tests/
+  JobTracker.Domain.Tests
+  JobTracker.Application.Tests
+  JobTracker.API.IntegrationTests
+postman/                     Postman collection and local environment
+deploy/                      Production Docker Compose stack, Caddy (HTTPS) config, environment template
+.github/workflows/ci.yml     Build, test, and publish the container image
+Dockerfile                   API image
+docker-compose.yml           Local stack: PostgreSQL (+ the API in a container)
+```
+
 ## Domain model
 
 - **Company**: owner, name (unique per owner, case-insensitive), website, industry, location and notes.
@@ -111,7 +163,91 @@ Business rules:
 
 ## Database
 
-PostgreSQL 17 via EF Core (Npgsql) with snake_case naming. Schema lives in
+PostgreSQL 17 through EF Core (Npgsql), with snake_case names. Every company and application belongs to a user;
+interviews, status changes and notes belong to an application.
+
+```mermaid
+erDiagram
+    users ||--o{ companies : owns
+    users ||--o{ job_applications : owns
+    companies ||--o{ job_applications : "applied to"
+    job_applications ||--o{ interviews : has
+    job_applications ||--o{ status_changes : records
+    job_applications ||--o{ application_notes : has
+
+    users {
+        uuid id PK
+        varchar email "unique, also the user name"
+        text password_hash
+        timestamptz lockout_end
+        int access_failed_count
+        timestamptz created_at_utc
+    }
+    companies {
+        uuid id PK
+        uuid owner_id FK "users"
+        varchar name "max 200"
+        varchar normalized_name "unique per owner"
+        varchar website
+        varchar industry
+        varchar location
+        varchar notes
+        timestamptz created_at_utc
+        timestamptz updated_at_utc
+    }
+    job_applications {
+        uuid id PK
+        uuid owner_id FK "users"
+        uuid company_id FK "companies, same owner"
+        varchar job_title "max 200"
+        varchar job_url
+        varchar location
+        varchar work_mode "enum as text"
+        varchar employment_type "enum as text"
+        numeric salary_min
+        numeric salary_max
+        char salary_currency "ISO 4217"
+        varchar status "workflow status"
+        date applied_on
+        timestamptz closed_at_utc "set when closed"
+        varchar notes
+        xid xmin "concurrency token"
+        timestamptz created_at_utc
+        timestamptz updated_at_utc
+    }
+    interviews {
+        uuid id PK
+        uuid job_application_id FK
+        varchar type
+        timestamptz scheduled_at_utc
+        varchar location
+        varchar outcome "Pending, Passed, Failed, Cancelled"
+        varchar notes
+        timestamptz created_at_utc
+        timestamptz updated_at_utc
+    }
+    status_changes {
+        uuid id PK
+        uuid job_application_id FK
+        varchar from_status
+        varchar to_status
+        varchar note
+        timestamptz changed_at_utc
+    }
+    application_notes {
+        uuid id PK
+        uuid job_application_id FK
+        varchar content "max 4000"
+        timestamptz created_at_utc
+        timestamptz updated_at_utc
+    }
+```
+
+The Identity tables for claims, logins and tokens are left out of the diagram.
+
+### Tables
+
+The schema lives in
 `src/JobTracker.Infrastructure/Persistence` (`ApplicationDbContext`, one `IEntityTypeConfiguration` per entity, `Migrations/`).
 
 | Table              | Notes                                                                                   |
@@ -135,7 +271,33 @@ PostgreSQL 17 via EF Core (Npgsql) with snake_case naming. Schema lives in
 - `job_applications` uses PostgreSQL's `xmin` system column as an optimistic concurrency token (no extra column).
 - All `DateTime` values are stored as `timestamp with time zone` in UTC.
 
-## Getting started
+### Query performance
+
+- Every query runs in PostgreSQL: filters, sorts, paging (`OFFSET`/`LIMIT` plus a `COUNT`) and dashboard aggregates.
+  Lists project only the columns they return and are not tracked. The dashboard uses four aggregate queries plus the
+  upcoming-interview page (a count and its rows); nothing is loaded just to be counted.
+- Every application query is scoped to one owner, so its indexes lead with `owner_id`: `(owner_id, status)` for the status
+  filter and per-status counts, `(owner_id, applied_on)` for date ranges and the `AppliedOn` sort, `(owner_id, created_at_utc)`
+  for the `CreatedAt` sort, and an expression index on `(owner_id, COALESCE(updated_at_utc, created_at_utc), id)` for
+  the default `Recent` sort, so a page is read in order without sorting.
+- Searches are `upper(column) LIKE '%TERM%'` (with the term's wildcards escaped), which trigram GIN indexes on
+  `upper(job_title)` and `companies.normalized_name` can serve; a plain B-tree index can't help a leading `%`.
+- Upcoming interviews use the partial index on pending interviews' `scheduled_at_utc`.
+- The two expression indexes aren't in the EF model; they're created with SQL in `AddQueryIndexes`.
+  `QueryPlanTests` checks that EF Core's SQL matches each index and that PostgreSQL can answer the query from it.
+
+### Migrations
+
+```bash
+dotnet ef migrations add <Name> --project src/JobTracker.Infrastructure --startup-project src/JobTracker.API --output-dir Persistence/Migrations
+dotnet ef database update     --project src/JobTracker.Infrastructure --startup-project src/JobTracker.API
+```
+
+The integration test `Model_HasNoChangesMissingFromMigrations` fails if the model changes without a new migration.
+
+`AddIdentityAndOwnership` deletes existing companies and applications: rows created before authentication have no owner.
+
+## Installation
 
 Requires the .NET 9 SDK and Docker.
 
@@ -155,35 +317,31 @@ docker compose up -d --build               # PostgreSQL + the API image on http:
 
 Health checks: `GET /health/live` (process) and `GET /health/ready` (database reachable).
 
-## Authentication
+## Environment variables
 
-Accounts are managed by ASP.NET Core Identity (users only, no roles); the API authenticates with JWT bearer tokens.
+In production every setting comes from environment variables. The production Compose file reads them from
+`deploy/.env`: copy [`deploy/.env.example`](deploy/.env.example) and fill it in. The real file is git-ignored.
 
-1. `POST /api/auth/register` or `POST /api/auth/login` with `{ "email": "...", "password": "..." }`.
-2. Send the returned `accessToken` as `Authorization: Bearer <token>`. In Swagger UI, use **Authorize**.
+| Variable (`deploy/.env`) | Required | Default | Sets |
+|--------------------------|----------|---------|------|
+| `API_DOMAIN` | yes | | The public host name Caddy gets a certificate for |
+| `POSTGRES_PASSWORD` | yes | | The database password (e.g. `openssl rand -hex 24`) |
+| `POSTGRES_DB`, `POSTGRES_USER` | | `jobtracker` | The database name and user |
+| `JWT_SIGNING_KEY` | yes | | `Jwt:SigningKey`, at least 32 bytes (e.g. `openssl rand -base64 48`). Changing it signs everyone out |
+| `JWT_ISSUER`, `JWT_AUDIENCE` | | `JobTracker`, `JobTracker.API` | `Jwt:Issuer`, `Jwt:Audience` |
+| `JWT_ACCESS_TOKEN_MINUTES` | | `60` | `Jwt:AccessTokenLifetimeMinutes` |
+| `OPENAPI_ENABLED` | | `true` | `OpenApi:Enabled`: public Swagger UI |
+| `AUTH_REQUESTS_PER_MINUTE` | | `10` | `RateLimiting:AuthRequestsPerMinute` |
+| `API_IMAGE` | | builds locally | Run a published image instead, e.g. `ghcr.io/tastai44/jobtracker-api:latest` |
 
-- Every endpoint requires a valid token (a fallback authorization policy), except register, login, the health checks and the OpenAPI document.
-- Passwords need at least 8 characters, with a digit, a lowercase and an uppercase letter.
-- After 5 failed logins in a row an account is locked for 5 minutes. Login failures all return the same 401 message,
-  so responses don't reveal which emails are registered.
-- Register and login are rate limited per client IP (10 a minute by default); over the limit they return 429 with
-  `Retry-After`. Lockout protects one account; the rate limit protects the server from attempts across many.
-- Tokens are HMAC-SHA256 signed, valid for 60 minutes (`Jwt:AccessTokenLifetimeMinutes`), and carry the user id in `sub`.
-  There are no refresh tokens yet: log in again when a token expires.
+The Compose file also sets `ConnectionStrings__JobTrackerDb` from the database variables, plus
+`Database__MigrateOnStartup=true` and `ReverseProxy__Enabled=true`. Compose refuses to start if a required variable
+is missing.
 
-### Data isolation
+For local development, nothing needs setting: `appsettings.Development.json` holds a local connection string and a
+development-only signing key.
 
-Each user only ever sees their own companies and applications:
-
-- `ICurrentUser` (Application) exposes the id from the token's `sub` claim; the API implements it from `HttpContext`.
-- `ApplicationDbContext` applies a global query filter on `Company` and `JobApplication` (`OwnerId == current user`), so
-  every query, count, update and bulk delete is scoped to the current user. Without a user it matches nothing.
-  Interviews and status changes are only reached through their job application.
-- Services set the owner when creating companies and applications.
-- Another user's company or application returns **404**, never 403, so ids can't be probed. Company names are unique per user.
-- The database backs this up: the composite foreign key stops an application from referencing another user's company.
-
-### Configuration
+### All settings
 
 | Setting                          | Default            | Notes                                                                    |
 |----------------------------------|--------------------|--------------------------------------------------------------------------|
@@ -200,7 +358,19 @@ Each user only ever sees their own companies and applications:
 Settings come from `appsettings*.json` and environment variables, which use `__` for `:` (e.g. `Jwt__SigningKey`).
 Outside Development, responses get HSTS, and plain http is redirected to https.
 
-## API
+## API documentation
+
+- **Swagger UI** (try every endpoint in the browser): http://localhost:5037/swagger when running with `dotnet run`,
+  http://localhost:8080/swagger with `docker compose up`, or `https://<API_DOMAIN>/swagger` when deployed. `/`
+  redirects there.
+- **OpenAPI document**: `/openapi/v1.json`, for generating clients or importing into other tools.
+- **Postman collection**: [`postman/`](postman/), see [Postman collection](#postman-collection).
+- **Sample requests** for the IDE: [`src/JobTracker.API/JobTracker.API.http`](src/JobTracker.API/JobTracker.API.http).
+
+To call protected endpoints in Swagger UI, run `POST /api/auth/register` or `/api/auth/login`, copy `accessToken`,
+and paste it into **Authorize**. Links to a single operation work too, e.g. `/swagger#/Dashboard/get_api_dashboard`.
+
+### Endpoints
 
 Browse and try every endpoint in Swagger UI at `/swagger` (in Development, and in deployments with `OpenApi:Enabled`). Enums are sent and returned as strings.
 All routes except register and login need a bearer token, and only ever return or change the caller's own data.
@@ -240,6 +410,34 @@ All routes except register and login need a bearer token, and only ever return o
 
 Interview times are UTC; a time sent with an offset (e.g. `+11:00`) is converted, and one without an offset is taken as UTC.
 
+### Authentication
+
+Accounts are managed by ASP.NET Core Identity (users only, no roles); the API authenticates with JWT bearer tokens.
+
+1. `POST /api/auth/register` or `POST /api/auth/login` with `{ "email": "...", "password": "..." }`.
+2. Send the returned `accessToken` as `Authorization: Bearer <token>`. In Swagger UI, use **Authorize**.
+
+- Every endpoint requires a valid token (a fallback authorization policy), except register, login, the health checks and the OpenAPI document.
+- Passwords need at least 8 characters, with a digit, a lowercase and an uppercase letter.
+- After 5 failed logins in a row an account is locked for 5 minutes. Login failures all return the same 401 message,
+  so responses don't reveal which emails are registered.
+- Register and login are rate limited per client IP (10 a minute by default); over the limit they return 429 with
+  `Retry-After`. Lockout protects one account; the rate limit protects the server from attempts across many.
+- Tokens are HMAC-SHA256 signed, valid for 60 minutes (`Jwt:AccessTokenLifetimeMinutes`), and carry the user id in `sub`.
+  There are no refresh tokens yet: log in again when a token expires.
+
+### Data isolation
+
+Each user only ever sees their own companies and applications:
+
+- `ICurrentUser` (Application) exposes the id from the token's `sub` claim; the API implements it from `HttpContext`.
+- `ApplicationDbContext` applies a global query filter on `Company` and `JobApplication` (`OwnerId == current user`), so
+  every query, count, update and bulk delete is scoped to the current user. Without a user it matches nothing.
+  Interviews and status changes are only reached through their job application.
+- Services set the owner when creating companies and applications.
+- Another user's company or application returns **404**, never 403, so ids can't be probed. Company names are unique per user.
+- The database backs this up: the composite foreign key stops an application from referencing another user's company.
+
 ### Filtering, sorting and paging
 
 Lists return `{ items, page, pageSize, totalCount, totalPages, hasNextPage, hasPreviousPage }`. `page` starts at 1;
@@ -274,20 +472,7 @@ Lists return `{ items, page, pageSize, totalCount, totalPages, hasNextPage, hasP
 | `appliedByMonth` | Applications per applied month, oldest first, ending with the current month                     |
 | `nextInterviews` | The soonest pending interviews in the next 30 days, with job title and company                   |
 
-### Query performance
-
-- Every query runs in PostgreSQL: filters, sorts, paging (`OFFSET`/`LIMIT` plus a `COUNT`) and dashboard aggregates.
-  Lists project only the columns they return and are not tracked. The dashboard uses four aggregate queries plus the
-  upcoming-interview page (a count and its rows); nothing is loaded just to be counted.
-- Every application query is scoped to one owner, so its indexes lead with `owner_id`: `(owner_id, status)` for the status
-  filter and per-status counts, `(owner_id, applied_on)` for date ranges and the `AppliedOn` sort, `(owner_id, created_at_utc)`
-  for the `CreatedAt` sort, and an expression index on `(owner_id, COALESCE(updated_at_utc, created_at_utc), id)` for
-  the default `Recent` sort, so a page is read in order without sorting.
-- Searches are `upper(column) LIKE '%TERM%'` (with the term's wildcards escaped), which trigram GIN indexes on
-  `upper(job_title)` and `companies.normalized_name` can serve; a plain B-tree index can't help a leading `%`.
-- Upcoming interviews use the partial index on pending interviews' `scheduled_at_utc`.
-- The two expression indexes aren't in the EF model; they're created with SQL in `AddQueryIndexes`.
-  `QueryPlanTests` checks that EF Core's SQL matches each index and that PostgreSQL can answer the query from it.
+### Errors
 
 Errors are returned as RFC 7807 problem details:
 
@@ -312,16 +497,23 @@ against the version that was loaded (PostgreSQL `xmin`), and every change, inclu
 the application row. If another request changed the application in between, nothing is saved and the API returns
 **409**, so two concurrent status changes can't both be recorded from the same starting status. Reload and retry.
 
-### Migrations
+## Postman collection
 
-```bash
-dotnet ef migrations add <Name> --project src/JobTracker.Infrastructure --startup-project src/JobTracker.API --output-dir Persistence/Migrations
-dotnet ef database update     --project src/JobTracker.Infrastructure --startup-project src/JobTracker.API
-```
+[`postman/JobTracker.postman_collection.json`](postman/JobTracker.postman_collection.json) has a request for every
+endpoint, with example bodies, descriptions and tests, in an order that runs end to end: health, register and log in,
+companies, applications and status changes, interviews, notes, the dashboard, one request per error response, and clean-up.
+Each run registers a new user, and scripts pass ids between requests through collection variables.
 
-The integration test `Model_HasNoChangesMissingFromMigrations` fails if the model changes without a new migration.
+1. Start the API: `dotnet run --project src/JobTracker.API` (http://localhost:5037).
+2. In Postman, import the collection and `postman/JobTracker.local.postman_environment.json`, pick the **JobTracker local**
+   environment and *Run collection*. Or from the command line:
 
-`AddIdentityAndOwnership` deletes existing companies and applications: rows created before authentication have no owner.
+   ```bash
+   npx newman run postman/JobTracker.postman_collection.json -e postman/JobTracker.local.postman_environment.json
+   ```
+
+To call endpoints one by one, run *Register* or *Login* first: they store the access token that the collection sends as
+a bearer token.
 
 ## Testing
 
@@ -398,20 +590,39 @@ in `deploy/.env` and run `docker compose ... pull api && docker compose ... up -
 Docker) on every push and pull request. On `main`, it then publishes the API image to GitHub Container Registry as
 `ghcr.io/<owner>/jobtracker-api:latest` and `:sha-<commit>`.
 
-## Postman
+## Screenshots
 
-[`postman/JobTracker.postman_collection.json`](postman/JobTracker.postman_collection.json) has a request for every
-endpoint, with example bodies, descriptions and tests, in an order that runs end to end: health, register and log in,
-companies, applications and status changes, interviews, notes, the dashboard, one request per error response, and clean-up.
-Each run registers a new user, and scripts pass ids between requests through collection variables.
+Swagger UI, captured from the API running in Docker with demo data (fictional companies).
 
-1. Start the API: `dotnet run --project src/JobTracker.API` (http://localhost:5037).
-2. In Postman, import the collection and `postman/JobTracker.local.postman_environment.json`, pick the **JobTracker local**
-   environment and *Run collection*. Or from the command line:
+**All endpoints, grouped by resource.** Closed padlocks mean the bearer token is set.
 
-   ```bash
-   npx newman run postman/JobTracker.postman_collection.json -e postman/JobTracker.local.postman_environment.json
-   ```
+![Swagger UI endpoint overview](docs/images/swagger-overview.png)
 
-To call endpoints one by one, run *Register* or *Login* first: they store the access token that the collection sends as
-a bearer token.
+**Signing in.** The token from register or login goes into *Authorize*.
+
+![Swagger UI Authorize dialog](docs/images/swagger-authorize.png)
+
+**Dashboard statistics**: `GET /api/dashboard`.
+
+![Dashboard response in Swagger UI](docs/images/swagger-dashboard.png)
+
+<details>
+<summary><b>Creating an application</b>: <code>POST /api/applications</code>, 201 with the new application</summary>
+
+![Creating an application in Swagger UI](docs/images/swagger-create-application.png)
+
+</details>
+
+<details>
+<summary><b>Filtering and paging</b>: <code>GET /api/applications?openOnly=true&amp;sort=AppliedOn&amp;pageSize=3</code></summary>
+
+![Filtered, paged list of applications in Swagger UI](docs/images/swagger-list-applications.png)
+
+</details>
+
+<details>
+<summary><b>A validation error</b>: 400 problem details with an error per field</summary>
+
+![Validation error response in Swagger UI](docs/images/swagger-validation-error.png)
+
+</details>

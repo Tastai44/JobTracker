@@ -55,6 +55,7 @@ if (app.Configuration.GetValue("OpenApi:Enabled", app.Environment.IsDevelopment(
     {
         options.SwaggerEndpoint("/openapi/v1.json", "JobTracker API v1");
         options.DocumentTitle = "JobTracker API";
+        options.EnableDeepLinking(); // links like /swagger#/Dashboard/get_api_dashboard open that operation
     });
     app.MapGet("/", () => Results.Redirect("/swagger")).AllowAnonymous().ExcludeFromDescription();
 }
