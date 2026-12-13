@@ -45,10 +45,44 @@ Business rules:
 - Closing an application cancels its pending interviews.
 - Closed applications can't be edited, except for notes.
 
+## Database
+
+PostgreSQL 17 via EF Core (Npgsql) with snake_case naming. Schema lives in
+`src/JobTracker.Infrastructure/Persistence` (`ApplicationDbContext`, one `IEntityTypeConfiguration` per entity, `Migrations/`).
+
+| Table              | Notes                                                                                   |
+|--------------------|-----------------------------------------------------------------------------------------|
+| `job_applications` | Aggregate root. `SalaryRange` is an owned type (`salary_min`, `salary_max`, `salary_currency`). |
+| `interviews`       | FK `job_application_id` → `job_applications`, cascade delete.                            |
+| `status_changes`   | FK `job_application_id` → `job_applications`, cascade delete.                            |
+
+- Enums are stored as strings, each limited to known values by a check constraint.
+- Check constraints also cover the salary range (non-negative, min ≤ max, 3-letter uppercase currency),
+  `closed_at_utc` being set exactly when the status is terminal, and status changes that go from one status to a different one.
+- Indexes: `job_applications(status | applied_on | created_at_utc | company)`,
+  `interviews(job_application_id, scheduled_at_utc)`, partial `interviews(scheduled_at_utc) WHERE outcome = 'Pending'`,
+  `status_changes(job_application_id, changed_at_utc)`.
+- All `DateTime` values are stored as `timestamp with time zone` in UTC.
+
 ## Getting started
 
+Requires the .NET 9 SDK and Docker.
+
 ```bash
+docker compose up -d                       # PostgreSQL on localhost:5432 (local dev credentials)
+dotnet tool restore                        # dotnet-ef
 dotnet build
-dotnet test
-dotnet run --project src/JobTracker.API
+dotnet test                                # integration tests start their own PostgreSQL container
+dotnet run --project src/JobTracker.API    # applies pending migrations on startup in Development
 ```
+
+Health checks: `GET /health/live` (process) and `GET /health/ready` (database reachable).
+
+### Migrations
+
+```bash
+dotnet ef migrations add <Name> --project src/JobTracker.Infrastructure --startup-project src/JobTracker.API --output-dir Persistence/Migrations
+dotnet ef database update     --project src/JobTracker.Infrastructure --startup-project src/JobTracker.API
+```
+
+The integration test `Model_HasNoChangesMissingFromMigrations` fails if the model changes without a new migration.

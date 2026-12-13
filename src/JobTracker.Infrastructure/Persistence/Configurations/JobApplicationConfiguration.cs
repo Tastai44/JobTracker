@@ -1,0 +1,74 @@
+using JobTracker.Domain.Entities;
+using JobTracker.Domain.Enums;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+
+namespace JobTracker.Infrastructure.Persistence.Configurations;
+
+internal sealed class JobApplicationConfiguration : IEntityTypeConfiguration<JobApplication>
+{
+    public void Configure(EntityTypeBuilder<JobApplication> builder)
+    {
+        builder.ToTable("job_applications", t =>
+        {
+            t.HasCheckConstraint("ck_job_applications_salary_min_non_negative", "salary_min IS NULL OR salary_min >= 0");
+            t.HasCheckConstraint("ck_job_applications_salary_max_non_negative", "salary_max IS NULL OR salary_max >= 0");
+            t.HasCheckConstraint("ck_job_applications_salary_min_lte_max",
+                "salary_min IS NULL OR salary_max IS NULL OR salary_min <= salary_max");
+            t.HasCheckConstraint("ck_job_applications_salary_currency_iso",
+                "salary_currency IS NULL OR salary_currency ~ '^[A-Z]{3}$'");
+            t.HasCheckConstraint("ck_job_applications_status",
+                EnumCheck.Sql("status", Enum.GetNames<ApplicationStatus>()));
+            t.HasCheckConstraint("ck_job_applications_work_mode",
+                EnumCheck.Sql("work_mode", Enum.GetNames<WorkMode>()));
+            t.HasCheckConstraint("ck_job_applications_employment_type",
+                EnumCheck.Sql("employment_type", Enum.GetNames<EmploymentType>()));
+            // A closed (terminal) application always has a closed timestamp, and an open one never does.
+            t.HasCheckConstraint("ck_job_applications_closed_at_matches_status",
+                "(status IN ('Accepted','Declined','Rejected','Withdrawn')) = (closed_at_utc IS NOT NULL)");
+        });
+
+        builder.ConfigureBase();
+
+        builder.Property(a => a.Company).HasMaxLength(JobApplication.CompanyMaxLength).IsRequired();
+        builder.Property(a => a.JobTitle).HasMaxLength(JobApplication.JobTitleMaxLength).IsRequired();
+        builder.Property(a => a.JobUrl).HasMaxLength(2048);
+        builder.Property(a => a.Location).HasMaxLength(JobApplication.LocationMaxLength);
+        builder.Property(a => a.Notes).HasMaxLength(JobApplication.NotesMaxLength);
+
+        builder.Property(a => a.Status).HasConversion<string>().HasMaxLength(EnumCheck.MaxLength).IsRequired();
+        builder.Property(a => a.WorkMode).HasConversion<string>().HasMaxLength(EnumCheck.MaxLength).IsRequired();
+        builder.Property(a => a.EmploymentType).HasConversion<string>().HasMaxLength(EnumCheck.MaxLength).IsRequired();
+
+        builder.Property(a => a.AppliedOn);
+        builder.Property(a => a.ClosedAtUtc);
+
+        builder.OwnsOne(a => a.Salary, salary =>
+        {
+            salary.Property(s => s.Min).HasColumnName("salary_min").HasPrecision(12, 2);
+            salary.Property(s => s.Max).HasColumnName("salary_max").HasPrecision(12, 2);
+            salary.Property(s => s.Currency).HasColumnName("salary_currency").HasMaxLength(3).IsFixedLength();
+        });
+        builder.Navigation(a => a.Salary).IsRequired(false);
+
+        builder.HasMany(a => a.Interviews)
+            .WithOne()
+            .HasForeignKey(i => i.JobApplicationId)
+            .OnDelete(DeleteBehavior.Cascade);
+        builder.Navigation(a => a.Interviews).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        builder.HasMany(a => a.StatusHistory)
+            .WithOne()
+            .HasForeignKey(s => s.JobApplicationId)
+            .OnDelete(DeleteBehavior.Cascade);
+        builder.Navigation(a => a.StatusHistory).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        builder.Ignore(a => a.IsClosed);
+
+        // Dashboard / list queries: filter by status, sort by most recent activity.
+        builder.HasIndex(a => a.Status);
+        builder.HasIndex(a => a.AppliedOn);
+        builder.HasIndex(a => a.CreatedAtUtc);
+        builder.HasIndex(a => a.Company);
+    }
+}
