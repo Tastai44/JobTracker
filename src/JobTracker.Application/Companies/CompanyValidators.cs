@@ -34,6 +34,8 @@ public sealed class CompanyQueryValidator : AbstractValidator<CompanyQuery>
     public CompanyQueryValidator()
     {
         RuleFor(x => x.Search).MaximumLength(Company.NameMaxLength);
+        RuleFor(x => x.Industry).MaximumLength(Company.IndustryMaxLength);
+        RuleFor(x => x.Sort).IsInEnum();
         RuleFor(x => x.Page).GreaterThanOrEqualTo(1);
         RuleFor(x => x.PageSize).InclusiveBetween(1, Paging.MaxPageSize);
     }

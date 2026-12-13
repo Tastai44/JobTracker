@@ -98,10 +98,15 @@ internal sealed class JobApplicationConfiguration : IEntityTypeConfiguration<Job
 
         builder.Ignore(a => a.IsClosed);
 
-        // Dashboard / list queries: filter by status, sort by most recent activity.
-        builder.HasIndex(a => a.Status);
-        builder.HasIndex(a => a.AppliedOn);
-        builder.HasIndex(a => a.CreatedAtUtc);
-        // The (company_id, owner_id) and owner_id foreign keys get their own indexes by convention.
+        // Every query is filtered by owner (query filter), so list and dashboard indexes lead with owner_id:
+        // status filter and per-status counts, applied-date ranges and sorting, and created-date sorting.
+        // (owner_id, status) also serves the owner_id foreign key, so EF Core adds no separate index for it.
+        builder.HasIndex(a => new { a.OwnerId, a.Status });
+        builder.HasIndex(a => new { a.OwnerId, a.AppliedOn });
+        builder.HasIndex(a => new { a.OwnerId, a.CreatedAtUtc });
+        // The (company_id, owner_id) foreign key gets its own index by convention; it serves company filters and the
+        // per-company application counts.
+        // Two expression indexes can't be expressed in the model and are created in the AddQueryIndexes migration:
+        // ix_job_applications_owner_last_activity (the "Recent" sort) and ix_job_applications_job_title_trgm (search).
     }
 }

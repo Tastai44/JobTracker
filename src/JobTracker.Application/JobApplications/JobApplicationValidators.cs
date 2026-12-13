@@ -78,7 +78,12 @@ public sealed class JobApplicationQueryValidator : AbstractValidator<JobApplicat
 {
     public JobApplicationQueryValidator()
     {
-        RuleFor(x => x.Status).IsInEnum();
+        RuleForEach(x => x.Status).IsInEnum();
+        RuleFor(x => x.WorkMode).IsInEnum();
+        RuleFor(x => x.EmploymentType).IsInEnum();
+        RuleFor(x => x.AppliedTo).GreaterThanOrEqualTo(x => x.AppliedFrom!.Value)
+            .When(x => x.AppliedFrom is not null && x.AppliedTo is not null)
+            .WithMessage("'Applied To' must be on or after 'Applied From'.");
         RuleFor(x => x.Sort).IsInEnum();
         RuleFor(x => x.Search).MaximumLength(200);
         RuleFor(x => x.Page).GreaterThanOrEqualTo(1);

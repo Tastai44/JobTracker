@@ -47,28 +47,45 @@ public sealed class JobApplicationService(
             join c in db.Companies.AsNoTracking() on a.CompanyId equals c.Id
             select new { Application = a, Company = c };
 
-        if (query.Status is { } status)
-            rows = rows.Where(r => r.Application.Status == status);
+        if (query.Status is { Length: > 0 } statuses)
+        {
+            var distinct = statuses.Distinct().ToArray();
+            rows = rows.Where(r => distinct.Contains(r.Application.Status));
+        }
         if (query.CompanyId is { } companyId)
             rows = rows.Where(r => r.Application.CompanyId == companyId);
+        if (query.WorkMode is { } workMode)
+            rows = rows.Where(r => r.Application.WorkMode == workMode);
+        if (query.EmploymentType is { } employmentType)
+            rows = rows.Where(r => r.Application.EmploymentType == employmentType);
+        if (query.AppliedFrom is { } appliedFrom)
+            rows = rows.Where(r => r.Application.AppliedOn >= appliedFrom);
+        if (query.AppliedTo is { } appliedTo)
+            rows = rows.Where(r => r.Application.AppliedOn <= appliedTo);
         if (query.OpenOnly)
             rows = rows.Where(r => r.Application.ClosedAtUtc == null);
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
-            var term = query.Search.Trim().ToUpper();
-            rows = rows.Where(r => r.Application.JobTitle.ToUpper().Contains(term) || r.Company.NormalizedName.Contains(term));
+            // Both sides are served by trigram indexes: upper(job_title) and companies.normalized_name.
+            var pattern = SearchPattern.Contains(query.Search);
+            rows = rows.Where(r =>
+                EF.Functions.Like(r.Application.JobTitle.ToUpper(), pattern, SearchPattern.Escape)
+                || EF.Functions.Like(r.Company.NormalizedName, pattern, SearchPattern.Escape));
         }
 
+        // Every sort ends with the id, so the order is total and pages never repeat or skip rows.
         rows = (query.Sort, query.Descending) switch
         {
-            (JobApplicationSort.AppliedOn, true) => rows.OrderByDescending(r => r.Application.AppliedOn).ThenByDescending(r => r.Application.CreatedAtUtc),
-            (JobApplicationSort.AppliedOn, false) => rows.OrderBy(r => r.Application.AppliedOn).ThenBy(r => r.Application.CreatedAtUtc),
-            (JobApplicationSort.Company, true) => rows.OrderByDescending(r => r.Company.NormalizedName).ThenByDescending(r => r.Application.CreatedAtUtc),
-            (JobApplicationSort.Company, false) => rows.OrderBy(r => r.Company.NormalizedName).ThenBy(r => r.Application.CreatedAtUtc),
-            (JobApplicationSort.JobTitle, true) => rows.OrderByDescending(r => r.Application.JobTitle).ThenByDescending(r => r.Application.CreatedAtUtc),
-            (JobApplicationSort.JobTitle, false) => rows.OrderBy(r => r.Application.JobTitle).ThenBy(r => r.Application.CreatedAtUtc),
-            (_, true) => rows.OrderByDescending(r => r.Application.UpdatedAtUtc ?? r.Application.CreatedAtUtc),
-            (_, false) => rows.OrderBy(r => r.Application.UpdatedAtUtc ?? r.Application.CreatedAtUtc),
+            (JobApplicationSort.AppliedOn, true) => rows.OrderByDescending(r => r.Application.AppliedOn).ThenByDescending(r => r.Application.CreatedAtUtc).ThenByDescending(r => r.Application.Id),
+            (JobApplicationSort.AppliedOn, false) => rows.OrderBy(r => r.Application.AppliedOn).ThenBy(r => r.Application.CreatedAtUtc).ThenBy(r => r.Application.Id),
+            (JobApplicationSort.Company, true) => rows.OrderByDescending(r => r.Company.NormalizedName).ThenByDescending(r => r.Application.CreatedAtUtc).ThenByDescending(r => r.Application.Id),
+            (JobApplicationSort.Company, false) => rows.OrderBy(r => r.Company.NormalizedName).ThenBy(r => r.Application.CreatedAtUtc).ThenBy(r => r.Application.Id),
+            (JobApplicationSort.JobTitle, true) => rows.OrderByDescending(r => r.Application.JobTitle).ThenByDescending(r => r.Application.CreatedAtUtc).ThenByDescending(r => r.Application.Id),
+            (JobApplicationSort.JobTitle, false) => rows.OrderBy(r => r.Application.JobTitle).ThenBy(r => r.Application.CreatedAtUtc).ThenBy(r => r.Application.Id),
+            (JobApplicationSort.CreatedAt, true) => rows.OrderByDescending(r => r.Application.CreatedAtUtc).ThenByDescending(r => r.Application.Id),
+            (JobApplicationSort.CreatedAt, false) => rows.OrderBy(r => r.Application.CreatedAtUtc).ThenBy(r => r.Application.Id),
+            (_, true) => rows.OrderByDescending(r => r.Application.UpdatedAtUtc ?? r.Application.CreatedAtUtc).ThenByDescending(r => r.Application.Id),
+            (_, false) => rows.OrderBy(r => r.Application.UpdatedAtUtc ?? r.Application.CreatedAtUtc).ThenBy(r => r.Application.Id),
         };
 
         return await rows

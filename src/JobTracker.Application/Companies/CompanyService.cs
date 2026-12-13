@@ -35,12 +35,29 @@ public sealed class CompanyService(
         var companies = db.Companies.AsNoTracking();
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
-            var term = Company.Normalize(query.Search);
-            companies = companies.Where(c => c.NormalizedName.Contains(term));
+            var pattern = SearchPattern.Contains(query.Search);
+            companies = companies.Where(c => EF.Functions.Like(c.NormalizedName, pattern, SearchPattern.Escape));
+        }
+        if (!string.IsNullOrWhiteSpace(query.Industry))
+        {
+            var pattern = SearchPattern.Contains(query.Industry);
+            companies = companies.Where(c => c.Industry != null && EF.Functions.Like(c.Industry.ToUpper(), pattern, SearchPattern.Escape));
         }
 
+        // Every sort ends with the id, so the order is total and pages never repeat or skip rows.
+        companies = (query.Sort, query.Descending) switch
+        {
+            (CompanySort.ApplicationCount, false) => companies
+                .OrderBy(c => db.JobApplications.Count(a => a.CompanyId == c.Id)).ThenBy(c => c.NormalizedName).ThenBy(c => c.Id),
+            (CompanySort.ApplicationCount, true) => companies
+                .OrderByDescending(c => db.JobApplications.Count(a => a.CompanyId == c.Id)).ThenBy(c => c.NormalizedName).ThenBy(c => c.Id),
+            (CompanySort.Recent, false) => companies.OrderBy(c => c.UpdatedAtUtc ?? c.CreatedAtUtc).ThenBy(c => c.Id),
+            (CompanySort.Recent, true) => companies.OrderByDescending(c => c.UpdatedAtUtc ?? c.CreatedAtUtc).ThenByDescending(c => c.Id),
+            (_, true) => companies.OrderByDescending(c => c.NormalizedName).ThenByDescending(c => c.Id),
+            _ => companies.OrderBy(c => c.NormalizedName).ThenBy(c => c.Id),
+        };
+
         return await companies
-            .OrderBy(c => c.NormalizedName)
             .Select(ToDto())
             .ToPagedResultAsync(query.Page, query.PageSize, cancellationToken);
     }

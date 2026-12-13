@@ -95,12 +95,23 @@ public enum JobApplicationSort
     AppliedOn = 1,
     Company = 2,
     JobTitle = 3,
+    CreatedAt = 4,
 }
 
 public sealed record JobApplicationQuery
 {
-    public ApplicationStatus? Status { get; init; }
+    /// <summary>Any of these statuses. Repeat the parameter for several: <c>?status=Applied&amp;status=Interviewing</c>.</summary>
+    public ApplicationStatus[]? Status { get; init; }
+
     public Guid? CompanyId { get; init; }
+    public WorkMode? WorkMode { get; init; }
+    public EmploymentType? EmploymentType { get; init; }
+
+    /// <summary>Applied on or after this date. Applications not yet applied for are excluded when set.</summary>
+    public DateOnly? AppliedFrom { get; init; }
+
+    /// <summary>Applied on or before this date. Applications not yet applied for are excluded when set.</summary>
+    public DateOnly? AppliedTo { get; init; }
 
     /// <summary>Case-insensitive match on job title or company name.</summary>
     public string? Search { get; init; }

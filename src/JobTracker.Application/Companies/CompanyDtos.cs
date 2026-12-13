@@ -25,10 +25,26 @@ public sealed record UpdateCompanyRequest(
     string? Location = null,
     string? Notes = null);
 
+public enum CompanySort
+{
+    Name = 0,
+    ApplicationCount = 1,
+    /// <summary>By when the company was created or last updated.</summary>
+    Recent = 2,
+}
+
 public sealed record CompanyQuery
 {
     /// <summary>Case-insensitive match on the company name.</summary>
     public string? Search { get; init; }
+
+    /// <summary>Case-insensitive match on the industry.</summary>
+    public string? Industry { get; init; }
+
+    public CompanySort Sort { get; init; } = CompanySort.Name;
+
+    /// <summary>Defaults to ascending (A–Z) for every sort.</summary>
+    public bool Descending { get; init; }
 
     public int Page { get; init; } = 1;
     public int PageSize { get; init; } = Common.Models.Paging.DefaultPageSize;

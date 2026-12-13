@@ -67,9 +67,12 @@ PostgreSQL 17 via EF Core (Npgsql) with snake_case naming. Schema lives in
 - Enums are stored as strings, each limited to known values by a check constraint.
 - Check constraints also cover the salary range (non-negative, min ≤ max, 3-letter uppercase currency),
   `closed_at_utc` being set exactly when the status is terminal, and status changes that go from one status to a different one.
-- Indexes: `job_applications(status | applied_on | created_at_utc | company_id)`,
+- Indexes (see [Query performance](#query-performance)): `job_applications(owner_id, status | applied_on | created_at_utc)`,
+  `job_applications(owner_id, COALESCE(updated_at_utc, created_at_utc), id)`, `job_applications(company_id, owner_id)`,
+  trigram GIN on `upper(job_applications.job_title)` and `companies.normalized_name`,
   `interviews(job_application_id, scheduled_at_utc)`, partial `interviews(scheduled_at_utc) WHERE outcome = 'Pending'`,
   `status_changes(job_application_id, changed_at_utc)`, `application_notes(job_application_id, created_at_utc)`.
+- The `pg_trgm` extension is enabled by the `AddQueryIndexes` migration.
 - `job_applications` uses PostgreSQL's `xmin` system column as an optimistic concurrency token (no extra column).
 - All `DateTime` values are stored as `timestamp with time zone` in UTC.
 
@@ -132,12 +135,12 @@ All routes except register and login need a bearer token, and only ever return o
 | POST   | `/api/auth/register`               | Create an account; returns an access token (201)                             |
 | POST   | `/api/auth/login`                  | Exchange email and password for an access token (401 when invalid or locked) |
 | GET    | `/api/auth/me`                     | The user the token belongs to                                                |
-| GET    | `/api/companies`                   | List, `?search=&page=&pageSize=` (max 100), sorted by name                    |
+| GET    | `/api/companies`                   | List, `?search=&industry=&sort=Name\|ApplicationCount\|Recent&descending=&page=&pageSize=` (max 100) |
 | GET    | `/api/companies/{id}`              | Get one, with its application count                                          |
 | POST   | `/api/companies`                   | Create                                                                       |
 | PUT    | `/api/companies/{id}`              | Update                                                                       |
 | DELETE | `/api/companies/{id}`              | Delete (409 while it has applications)                                       |
-| GET    | `/api/applications`                | List, `?status=&companyId=&search=&openOnly=&sort=Recent\|AppliedOn\|Company\|JobTitle&descending=&page=&pageSize=` |
+| GET    | `/api/applications`                | List; see [Filtering, sorting and paging](#filtering-sorting-and-paging)     |
 | GET    | `/api/applications/{id}`           | Get one, with interviews, status history and allowed next statuses           |
 | POST   | `/api/applications`                | Create (Wishlist, or Applied when `appliedOn` is set)                        |
 | PUT    | `/api/applications/{id}`           | Replace details, salary and notes (open applications only)                   |
@@ -156,8 +159,60 @@ All routes except register and login need a bearer token, and only ever return o
 | POST   | `/api/applications/{id}/notes`     | Add a note `{ "content": "..." }` (also on closed applications)              |
 | PUT    | `/api/applications/{id}/notes/{noteId}` | Edit a note                                                             |
 | DELETE | `/api/applications/{id}/notes/{noteId}` | Delete a note                                                           |
+| GET    | `/api/interviews`                  | Interviews across all applications, `?from=&to=&outcome=&type=&applicationId=&companyId=&descending=&page=&pageSize=` |
+| GET    | `/api/interviews/upcoming`         | Pending interviews from now until `?days=` ahead (default 14, max 365), earliest first, paged |
+| GET    | `/api/dashboard`                   | Statistics; `?months=` (1–24, default 6) and `?nextInterviews=` (0–20, default 5) |
 
 Interview times are UTC; a time sent with an offset (e.g. `+11:00`) is converted, and one without an offset is taken as UTC.
+
+### Filtering, sorting and paging
+
+Lists return `{ items, page, pageSize, totalCount, totalPages, hasNextPage, hasPreviousPage }`. `page` starts at 1;
+`pageSize` defaults to 20, max 100. Every sort ends with the id, so the order is total and pages never repeat or skip rows.
+
+`GET /api/applications` parameters (all optional, combined with AND):
+
+| Parameter        | Meaning                                                                                  |
+|------------------|------------------------------------------------------------------------------------------|
+| `status`         | Any of these statuses; repeat for several: `?status=Applied&status=Interviewing`          |
+| `companyId`      | One company                                                                              |
+| `workMode`, `employmentType` | Exact match                                                                  |
+| `appliedFrom`, `appliedTo` | Applied-date range, inclusive (`yyyy-MM-dd`). Excludes applications not yet applied for |
+| `openOnly`       | `true` to leave out closed applications                                                  |
+| `search`         | Case-insensitive "contains" on job title or company name. `%` and `_` match literally     |
+| `sort`           | `Recent` (default; last created or updated), `AppliedOn`, `Company`, `JobTitle`, `CreatedAt` |
+| `descending`     | Default `true`                                                                           |
+
+`GET /api/interviews` takes `from` (inclusive) and `to` (exclusive) as UTC times, and `outcome` and `type` like
+`status` above. `GET /api/companies` searches the name (`search`) and industry (`industry`) the same way.
+
+### Dashboard
+
+`GET /api/dashboard` returns, for the caller's data only (dates in UTC):
+
+| Field            | Contents                                                                                       |
+|------------------|------------------------------------------------------------------------------------------------|
+| `totals`         | Applications in total, open and closed, and applied for in the last 7 and 30 days                |
+| `byStatus`       | Count per status, in workflow order, including zeros                                           |
+| `conversion`     | Of the applications ever applied for: how many got a response (interviewing, offer or rejection), reached an interview, an offer, or were accepted; with rates from 0 to 1 (null before anything is applied for) |
+| `interviews`     | Counts by outcome, overdue (pending but in the past) and upcoming in the next 7 days            |
+| `appliedByMonth` | Applications per applied month, oldest first, ending with the current month                     |
+| `nextInterviews` | The soonest pending interviews in the next 30 days, with job title and company                   |
+
+### Query performance
+
+- Every query runs in PostgreSQL: filters, sorts, paging (`OFFSET`/`LIMIT` plus a `COUNT`) and dashboard aggregates.
+  Lists project only the columns they return and are not tracked. The dashboard uses four aggregate queries plus the
+  upcoming-interview page (a count and its rows); nothing is loaded just to be counted.
+- Every application query is scoped to one owner, so its indexes lead with `owner_id`: `(owner_id, status)` for the status
+  filter and per-status counts, `(owner_id, applied_on)` for date ranges and the `AppliedOn` sort, `(owner_id, created_at_utc)`
+  for the `CreatedAt` sort, and an expression index on `(owner_id, COALESCE(updated_at_utc, created_at_utc), id)` for
+  the default `Recent` sort, so a page is read in order without sorting.
+- Searches are `upper(column) LIKE '%TERM%'` (with the term's wildcards escaped), which trigram GIN indexes on
+  `upper(job_title)` and `companies.normalized_name` can serve; a plain B-tree index can't help a leading `%`.
+- Upcoming interviews use the partial index on pending interviews' `scheduled_at_utc`.
+- The two expression indexes aren't in the EF model; they're created with SQL in `AddQueryIndexes`.
+  `QueryPlanTests` checks that EF Core's SQL matches each index and that PostgreSQL can answer the query from it.
 
 Errors are returned as RFC 7807 problem details:
 

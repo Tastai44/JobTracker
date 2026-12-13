@@ -67,3 +67,20 @@ GET {{JobTracker.API_HostAddress}}/api/applications/{{applicationId}}/status-his
 Authorization: Bearer {{token}}
 
 ###
+
+### Dashboard, upcoming interviews and filtered lists
+
+GET {{JobTracker.API_HostAddress}}/api/dashboard
+Authorization: Bearer {{token}}
+
+###
+
+GET {{JobTracker.API_HostAddress}}/api/interviews/upcoming?days=7
+Authorization: Bearer {{token}}
+
+###
+
+GET {{JobTracker.API_HostAddress}}/api/applications?status=Applied&status=Interviewing&workMode=Remote&search=engineer&sort=AppliedOn&pageSize=10
+Authorization: Bearer {{token}}
+
+###

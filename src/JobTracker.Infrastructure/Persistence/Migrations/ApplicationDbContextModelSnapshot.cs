@@ -20,6 +20,7 @@ namespace JobTracker.Infrastructure.Persistence.Migrations
                 .HasAnnotation("ProductVersion", "9.0.10")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
+            NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "pg_trgm");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
             modelBuilder.Entity("JobTracker.Domain.Entities.ApplicationNote", b =>
@@ -113,6 +114,12 @@ namespace JobTracker.Infrastructure.Persistence.Migrations
 
                     b.HasAlternateKey("Id", "OwnerId")
                         .HasName("ak_companies_id_owner_id");
+
+                    b.HasIndex("NormalizedName")
+                        .HasDatabaseName("ix_companies_normalized_name_trgm");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("NormalizedName"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("NormalizedName"), new[] { "gin_trgm_ops" });
 
                     b.HasIndex("OwnerId", "NormalizedName")
                         .IsUnique()
@@ -264,20 +271,17 @@ namespace JobTracker.Infrastructure.Persistence.Migrations
                     b.HasKey("Id")
                         .HasName("pk_job_applications");
 
-                    b.HasIndex("AppliedOn")
-                        .HasDatabaseName("ix_job_applications_applied_on");
-
-                    b.HasIndex("CreatedAtUtc")
-                        .HasDatabaseName("ix_job_applications_created_at_utc");
-
-                    b.HasIndex("OwnerId")
-                        .HasDatabaseName("ix_job_applications_owner_id");
-
-                    b.HasIndex("Status")
-                        .HasDatabaseName("ix_job_applications_status");
-
                     b.HasIndex("CompanyId", "OwnerId")
                         .HasDatabaseName("ix_job_applications_company_id_owner_id");
+
+                    b.HasIndex("OwnerId", "AppliedOn")
+                        .HasDatabaseName("ix_job_applications_owner_id_applied_on");
+
+                    b.HasIndex("OwnerId", "CreatedAtUtc")
+                        .HasDatabaseName("ix_job_applications_owner_id_created_at_utc");
+
+                    b.HasIndex("OwnerId", "Status")
+                        .HasDatabaseName("ix_job_applications_owner_id_status");
 
                     b.ToTable("job_applications", null, t =>
                         {
