@@ -14,6 +14,7 @@ tests/
   JobTracker.Domain.Tests
   JobTracker.Application.Tests
   JobTracker.API.IntegrationTests
+postman/                     Postman collection and local environment
 ```
 
 ## Domain model
@@ -220,8 +221,10 @@ Errors are returned as RFC 7807 problem details:
 |--------|-----------------------------------------------------------------------------------|
 | 400    | FluentValidation failure (field errors keyed by camelCase JSON path) or malformed JSON |
 | 401    | Missing, invalid or expired token; wrong email or password                        |
-| 404    | Unknown id, or one that belongs to another user (including interviews and notes)  |
+| 404    | Unknown id or route, or an id that belongs to another user (including interviews and notes) |
+| 405    | HTTP method not supported by the route (the `Allow` header lists those that are)   |
 | 409    | Conflict with the current state: duplicate company name or email; deleting a company that has applications; a status transition not allowed from the current status (the message lists the allowed ones); editing a closed application or a finished interview; scheduling in a Wishlist/Offer/closed application; two interviews at the same time; or another request changed the application first |
+| 415    | Request body is not `application/json`                                            |
 | 422    | Domain rule violated by the input itself, e.g. an interview before the applied date |
 
 ### Business conflicts and concurrency
@@ -244,3 +247,48 @@ dotnet ef database update     --project src/JobTracker.Infrastructure --startup-
 The integration test `Model_HasNoChangesMissingFromMigrations` fails if the model changes without a new migration.
 
 `AddIdentityAndOwnership` deletes existing companies and applications: rows created before authentication have no owner.
+
+## Testing
+
+```bash
+dotnet test                                              # everything (integration tests need Docker)
+dotnet test tests/JobTracker.Domain.Tests                # no dependencies
+dotnet test tests/JobTracker.Application.Tests           # no dependencies (SQLite in memory)
+dotnet test tests/JobTracker.API.IntegrationTests        # starts PostgreSQL 17 with Testcontainers
+```
+
+| Project | What it covers | How |
+|---------|----------------|-----|
+| `JobTracker.Domain.Tests` | Entity rules: creation, every from → to status pair against the documented workflow, interviews (scheduling, clashes, outcomes), notes, salary range | Plain unit tests |
+| `JobTracker.Application.Tests` | Validators; every service: ownership (another user's data is not found), not-found, validation and conflict errors, filters, sorting, paging, dashboard figures and date windows | Services run against SQLite in memory through a test `DbContext` with the same query filters and aggregate mapping; the clock is a `FakeTimeProvider`, so dates are fixed |
+| `JobTracker.API.IntegrationTests` | Every endpoint over HTTP against real PostgreSQL with the real migrations: authentication (register, login, lockout, rejected tokens), authorization, the error contract, ownership, concurrency, query plans | `WebApplicationFactory` + Testcontainers |
+
+Authentication and authorization tests:
+
+- `AuthorizationCoverageTests` finds every endpoint the app maps and calls each without a token: all must return 401 except
+  register, login and the health checks, and the set of anonymous endpoints must be exactly those four. New endpoints are
+  covered automatically.
+- `AuthEndpointsTests` rejects tokens that are malformed, unsigned (`alg: none`), signed with another key, expired, for
+  another issuer or audience, or without a valid user id (`sub`).
+- `OwnershipEndpointsTests` and the service tests check that another user's data is reported as not found.
+
+Error responses (`ErrorResponseTests`): each status (400 validation, 400 malformed JSON, 401, 404, 405, 409, 415, 422)
+returns `application/problem+json` with a matching `status`, a `title` and a `traceId`, and no exception details.
+
+## Postman
+
+[`postman/JobTracker.postman_collection.json`](postman/JobTracker.postman_collection.json) has a request for every
+endpoint, with example bodies, descriptions and tests, in an order that runs end to end: health, register and log in,
+companies, applications and status changes, interviews, notes, the dashboard, one request per error response, and clean-up.
+Each run registers a new user, and scripts pass ids between requests through collection variables.
+
+1. Start the API: `dotnet run --project src/JobTracker.API` (http://localhost:5037).
+2. In Postman, import the collection and `postman/JobTracker.local.postman_environment.json`, pick the **JobTracker local**
+   environment and *Run collection*. Or from the command line:
+
+   ```bash
+   npx newman run postman/JobTracker.postman_collection.json -e postman/JobTracker.local.postman_environment.json
+   ```
+
+To call endpoints one by one, run *Register* or *Login* first: they store the access token that the collection sends as
+a bearer token.

@@ -38,6 +38,17 @@ public static class AuthenticationExtensions
                     ClockSkew = TimeSpan.FromSeconds(30),
                     NameClaimType = JwtRegisteredClaimNames.Email,
                 };
+                // Data is scoped to the user id in "sub". A token without a valid one is rejected here (401), rather
+                // than being authenticated as nobody, which would see empty lists and fail only on writes.
+                bearer.Events = new JwtBearerEvents
+                {
+                    OnTokenValidated = context =>
+                    {
+                        if (!Guid.TryParse(context.Principal?.FindFirst(JwtRegisteredClaimNames.Sub)?.Value, out _))
+                            context.Fail("The access token has no valid user id ('sub' claim).");
+                        return Task.CompletedTask;
+                    },
+                };
             });
 
         services.AddAuthorizationBuilder()

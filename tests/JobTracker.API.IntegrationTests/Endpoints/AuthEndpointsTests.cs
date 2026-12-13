@@ -153,15 +153,21 @@ public class AuthEndpointsTests(PostgresApiFactory factory)
         CreateToken(audience: "SomeOtherApi"),
         CreateToken(issuer: "SomeoneElse"),
         CreateUnsignedToken(),
+        CreateToken(subject: ""),          // no "sub" claim
+        CreateToken(subject: "not-a-guid"),
     };
 
     [Theory]
     [MemberData(nameof(RejectedTokens))]
     public async Task ProtectedEndpoints_RejectInvalidTokens(string token)
     {
-        var response = await GetMeAsync(token);
+        var me = await GetMeAsync(token);
+        var data = new HttpRequestMessage(HttpMethod.Get, "/api/companies");
+        data.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        var companies = await _client.SendAsync(data);
 
-        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, me.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, companies.StatusCode);
     }
 
     [Fact]
@@ -188,7 +194,8 @@ public class AuthEndpointsTests(PostgresApiFactory factory)
     }
 
     private static string CreateToken(
-        string signingKey = JwtSigningKey, string issuer = JwtIssuer, string audience = JwtAudience, DateTime? expires = null)
+        string signingKey = JwtSigningKey, string issuer = JwtIssuer, string audience = JwtAudience, DateTime? expires = null,
+        string? subject = null)
     {
         var expiresAt = expires ?? DateTime.UtcNow.AddMinutes(10);
         return new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
@@ -198,7 +205,9 @@ public class AuthEndpointsTests(PostgresApiFactory factory)
             IssuedAt = expiresAt.AddMinutes(-20),
             NotBefore = expiresAt.AddMinutes(-20),
             Expires = expiresAt,
-            Subject = new ClaimsIdentity([new Claim(JwtRegisteredClaimNames.Sub, Guid.NewGuid().ToString())]),
+            Subject = subject == ""
+                ? new ClaimsIdentity([new Claim(JwtRegisteredClaimNames.Email, "nosub@example.com")])
+                : new ClaimsIdentity([new Claim(JwtRegisteredClaimNames.Sub, subject ?? Guid.NewGuid().ToString())]),
             SigningCredentials = new SigningCredentials(
                 new SymmetricSecurityKey(Encoding.UTF8.GetBytes(signingKey)), SecurityAlgorithms.HmacSha256),
         });

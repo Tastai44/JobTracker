@@ -1,0 +1,2191 @@
+{
+  "info": {
+    "_postman_id": "6f0b6a4e-5f3c-4a8e-9a63-7d4c2b1e9a01",
+    "name": "JobTracker API",
+    "description": "Requests for every JobTracker endpoint, in an order that runs end to end: register, create a company and applications, schedule interviews, add notes, read the dashboard, see each error response, then clean up.\n\n**Run it**: start the API (`dotnet run --project src/JobTracker.API`), import this collection and `JobTracker.local.postman_environment.json`, then use *Run collection*. Or from the command line:\n\n```\nnpx newman run postman/JobTracker.postman_collection.json -e postman/JobTracker.local.postman_environment.json\n```\n\nEach run registers a new user, so it can be repeated. Scripts save ids into collection variables for the next requests, and every request has tests.\n\nAuthentication: the collection sends `Authorization: Bearer {{token}}`; *Register* and *Login* set `token`.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:5037"
+    },
+    {
+      "key": "password",
+      "value": "Passw0rd-Demo"
+    },
+    {
+      "key": "runId",
+      "value": ""
+    },
+    {
+      "key": "email",
+      "value": ""
+    },
+    {
+      "key": "token",
+      "value": ""
+    },
+    {
+      "key": "userId",
+      "value": ""
+    },
+    {
+      "key": "companyId",
+      "value": ""
+    },
+    {
+      "key": "companyName",
+      "value": ""
+    },
+    {
+      "key": "appliedOn",
+      "value": ""
+    },
+    {
+      "key": "applicationId",
+      "value": ""
+    },
+    {
+      "key": "wishlistApplicationId",
+      "value": ""
+    },
+    {
+      "key": "interviewAt",
+      "value": ""
+    },
+    {
+      "key": "secondInterviewAt",
+      "value": ""
+    },
+    {
+      "key": "interviewId",
+      "value": ""
+    },
+    {
+      "key": "secondInterviewId",
+      "value": ""
+    },
+    {
+      "key": "noteId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "0. Health",
+      "description": "Anonymous health checks. `live`: the process is up. `ready`: PostgreSQL is reachable.",
+      "item": [
+        {
+          "name": "Liveness",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health/live",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health",
+                "live"
+              ]
+            },
+            "description": "Returns `Healthy` while the process is running. No token needed.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Readiness",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health/ready",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health",
+                "ready"
+              ]
+            },
+            "description": "Returns `Healthy` when the database is reachable. No token needed.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "1. Auth",
+      "description": "Register or log in to get a JWT access token. The collection sends `{{token}}` as a bearer token on every other request.",
+      "item": [
+        {
+          "name": "Register",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// A new user each run, so the collection can be run repeatedly against the same database.",
+                  "const runId = Date.now().toString(36);",
+                  "pm.collectionVariables.set(\"runId\", runId);",
+                  "pm.collectionVariables.set(\"email\", `demo-${runId}@example.com`);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"201 Created\", () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Returns a bearer token\", () => {",
+                  "    pm.expect(body.tokenType).to.eql(\"Bearer\");",
+                  "    pm.expect(body.accessToken).to.be.a(\"string\").and.not.empty;",
+                  "});",
+                  "pm.collectionVariables.set(\"token\", body.accessToken);",
+                  "pm.collectionVariables.set(\"userId\", body.user.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Creates an account and returns an access token (201). The pre-request script picks a new email for each run.\n\nPasswords need at least 8 characters, with a digit, a lowercase and an uppercase letter. 409 if the email is taken.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Token expires in the future\", () => pm.expect(new Date(body.expiresAtUtc) > new Date()).to.be.true);",
+                  "pm.collectionVariables.set(\"token\", body.accessToken);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Exchanges email and password for a new access token. Wrong credentials and locked accounts both return 401 with the same message. After 5 failures in a row the account is locked for 5 minutes.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Current user",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Is the registered user\", () => pm.expect(pm.response.json().email).to.eql(pm.collectionVariables.get(\"email\")));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "me"
+              ]
+            },
+            "description": "The user the token belongs to."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "2. Companies",
+      "description": "Employers you apply to. Names are unique per user, ignoring case. A company can't be deleted while it has applications.",
+      "item": [
+        {
+          "name": "Create company",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"201 Created\", () => pm.response.to.have.status(201));",
+                  "const company = pm.response.json();",
+                  "pm.test(\"Location header points at the new company\", () => pm.expect(pm.response.headers.get(\"Location\")).to.include(company.id));",
+                  "pm.test(\"Starts with no applications\", () => pm.expect(company.applicationCount).to.eql(0));",
+                  "pm.collectionVariables.set(\"companyId\", company.id);",
+                  "pm.collectionVariables.set(\"companyName\", company.name);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/companies",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "companies"
+              ]
+            },
+            "description": "Creates a company (201, with a `Location` header). Only `name` is required; `website` must be an absolute http(s) URL.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Canva {{runId}}\",\n  \"website\": \"https://www.canva.com\",\n  \"industry\": \"Software\",\n  \"location\": \"Sydney\",\n  \"notes\": \"Design platform\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "List companies",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "const page = pm.response.json();",
+                  "pm.test(\"Contains the new company\", () => pm.expect(page.items.map(c => c.id)).to.include(pm.collectionVariables.get(\"companyId\")));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/companies?search=canva&industry=software&sort=Name&descending=false&page=1&pageSize=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "companies"
+              ],
+              "query": [
+                {
+                  "key": "search",
+                  "value": "canva",
+                  "description": "Case-insensitive match on the name"
+                },
+                {
+                  "key": "industry",
+                  "value": "software",
+                  "description": "Case-insensitive match on the industry"
+                },
+                {
+                  "key": "sort",
+                  "value": "Name",
+                  "description": "Name | ApplicationCount | Recent"
+                },
+                {
+                  "key": "descending",
+                  "value": "false"
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "pageSize",
+                  "value": "20",
+                  "description": "1-100"
+                }
+              ]
+            },
+            "description": "Paged list of your companies. Every list returns `{ items, page, pageSize, totalCount, totalPages, hasNextPage, hasPreviousPage }`."
+          },
+          "response": []
+        },
+        {
+          "name": "Get company",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/companies/{{companyId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "companies",
+                "{{companyId}}"
+              ]
+            },
+            "description": "One company with its application count. Another user's company returns 404."
+          },
+          "response": []
+        },
+        {
+          "name": "Update company",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Location updated\", () => pm.expect(pm.response.json().location).to.eql(\"Sydney, NSW\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/companies/{{companyId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "companies",
+                "{{companyId}}"
+              ]
+            },
+            "description": "Replaces all fields. Fields left out are cleared.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Canva {{runId}}\",\n  \"website\": \"https://www.canva.com\",\n  \"industry\": \"Software\",\n  \"location\": \"Sydney, NSW\",\n  \"notes\": \"Referral from a friend\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "3. Applications",
+      "description": "Job applications and their status workflow:\n\n| From | Allowed next |\n|---|---|\n| Wishlist | Applied, Withdrawn |\n| Applied | Interviewing, Offer, Rejected, Withdrawn |\n| Interviewing | Offer, Rejected, Withdrawn |\n| Offer | Accepted, Declined, Rejected |\n\nAccepted, Declined, Rejected and Withdrawn are final (closed).",
+      "item": [
+        {
+          "name": "Create application (applied)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Applied three days ago (UTC), so interviews can be scheduled from then on.",
+                  "const applied = new Date(Date.now() - 3 * 24 * 3600 * 1000);",
+                  "pm.collectionVariables.set(\"appliedOn\", applied.toISOString().slice(0, 10));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"201 Created\", () => pm.response.to.have.status(201));",
+                  "const app = pm.response.json();",
+                  "pm.test(\"Starts as Applied\", () => pm.expect(app.status).to.eql(\"Applied\"));",
+                  "pm.test(\"Status history has Wishlist then Applied\", () =>",
+                  "    pm.expect(app.statusHistory.map(s => s.toStatus)).to.eql([\"Wishlist\", \"Applied\"]));",
+                  "pm.collectionVariables.set(\"applicationId\", app.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/applications",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "applications"
+              ]
+            },
+            "description": "Creates an application. With `appliedOn` it starts as Applied, otherwise as Wishlist. `appliedOn` can't be in the future.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"companyId\": \"{{companyId}}\",\n  \"jobTitle\": \"Backend Engineer\",\n  \"jobUrl\": \"https://www.canva.com/careers/jobs/backend-engineer\",\n  \"location\": \"Sydney\",\n  \"workMode\": \"Hybrid\",\n  \"employmentType\": \"FullTime\",\n  \"salary\": {\n    \"min\": 140000,\n    \"max\": 170000,\n    \"currency\": \"AUD\"\n  },\n  \"notes\": \"Applied through the careers site\",\n  \"appliedOn\": \"{{appliedOn}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Create application (wishlist)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"201 Created\", () => pm.response.to.have.status(201));",
+                  "const app = pm.response.json();",
+                  "pm.test(\"Starts in Wishlist\", () => pm.expect(app.status).to.eql(\"Wishlist\"));",
+                  "pm.test(\"Lists the allowed next statuses\", () => pm.expect(app.allowedNextStatuses).to.eql([\"Applied\", \"Withdrawn\"]));",
+                  "pm.collectionVariables.set(\"wishlistApplicationId\", app.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/applications",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "applications"
+              ]
+            },
+            "description": "Without `appliedOn`, the application starts in Wishlist.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"companyId\": \"{{companyId}}\",\n  \"jobTitle\": \"Platform Engineer\",\n  \"workMode\": \"Remote\",\n  \"employmentType\": \"Contract\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "List applications",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "const page = pm.response.json();",
+                  "pm.test(\"Both applications, oldest first\", () => pm.expect(page.items.map(a => a.id)).to.eql([",
+                  "    pm.collectionVariables.get(\"applicationId\"), pm.collectionVariables.get(\"wishlistApplicationId\")]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/applications?status=Applied&status=Wishlist&companyId={{companyId}}&search=engineer&sort=CreatedAt&descending=false&page=1&pageSize=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "applications"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "Applied",
+                  "description": "Repeat for several statuses"
+                },
+                {
+                  "key": "status",
+                  "value": "Wishlist"
+                },
+                {
+                  "key": "companyId",
+                  "value": "{{companyId}}"
+                },
+                {
+                  "key": "search",
+                  "value": "engineer",
+                  "description": "Job title or company name, case-insensitive"
+                },
+                {
+                  "key": "sort",
+                  "value": "CreatedAt",
+                  "description": "Recent | AppliedOn | Company | JobTitle | CreatedAt"
+                },
+                {
+                  "key": "descending",
+                  "value": "false"
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "pageSize",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": "Paged, filtered list. Other filters: `workMode`, `employmentType`, `appliedFrom`, `appliedTo` (yyyy-MM-dd) and `openOnly=true`."
+          },
+          "response": []
+        },
+        {
+          "name": "Get application",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/applications/{{applicationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "applications",
+                "{{applicationId}}"
+              ]
+            },
+            "description": "Full application with its interviews, status history and allowed next statuses."
+          },
+          "response": []
+        },
+        {
+          "name": "Update application",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Title updated\", () => pm.expect(pm.response.json().jobTitle).to.eql(\"Senior Backend Engineer\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/applications/{{applicationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "applications",
+                "{{applicationId}}"
+              ]
+            },
+            "description": "Replaces details, salary and notes of an open application (409 if it's closed).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"companyId\": \"{{companyId}}\",\n  \"jobTitle\": \"Senior Backend Engineer\",\n  \"location\": \"Sydney\",\n  \"workMode\": \"Hybrid\",\n  \"employmentType\": \"FullTime\",\n  \"salary\": {\n    \"min\": 160000,\n    \"max\": 190000,\n    \"currency\": \"AUD\"\n  },\n  \"notes\": \"Recruiter suggested the senior role\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Update notes field",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/applications/{{applicationId}}/notes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "applications",
+                "{{applicationId}}",
+                "notes"
+              ]
+            },
+            "description": "Sets only the free-text `notes` field. Works on closed applications too. For timestamped notes, see the Notes folder.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"notes\": \"Strong culture fit; follow up next week\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Change status",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Now Applied\", () => pm.expect(pm.response.json().status).to.eql(\"Applied\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/applications/{{wishlistApplicationId}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "applications",
+                "{{wishlistApplicationId}}",
+                "status"
+              ]
+            },
+            "description": "Moves the application along the workflow and records the change in the status history. `appliedOn` is only used when moving to Applied (defaults to today). 409 for a transition the workflow doesn't allow.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"Applied\",\n  \"note\": \"Submitted via LinkedIn\",\n  \"appliedOn\": \"{{appliedOn}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Status history",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "const history = pm.response.json();",
+                  "pm.test(\"Wishlist then Applied\", () => pm.expect(history.map(h => h.toStatus)).to.eql([\"Wishlist\", \"Applied\"]));",
+                  "pm.test(\"Keeps the note\", () => pm.expect(history[1].note).to.eql(\"Submitted via LinkedIn\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/applications/{{wishlistApplicationId}}/status-history",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "applications",
+                "{{wishlistApplicationId}}",
+                "status-history"
+              ]
+            },
+            "description": "Every status the application has been in, oldest first."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "4. Interviews",
+      "description": "Interviews belong to an application. Scheduling the first one moves an Applied application to Interviewing. Times are UTC.",
+      "item": [
+        {
+          "name": "Schedule interview",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const at = new Date(Date.now() + 2 * 24 * 3600 * 1000);",
+                  "at.setUTCHours(1, 0, 0, 0);",
+                  "pm.collectionVariables.set(\"interviewAt\", at.toISOString());",
+                  "const later = new Date(at.getTime() + 3 * 24 * 3600 * 1000);",
+                  "pm.collectionVariables.set(\"secondInterviewAt\", later.toISOString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"201 Created\", () => pm.response.to.have.status(201));",
+                  "const interview = pm.response.json();",
+                  "pm.test(\"Pending\", () => pm.expect(interview.outcome).to.eql(\"Pending\"));",
+                  "pm.collectionVariables.set(\"interviewId\", interview.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/applications/{{applicationId}}/interviews",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "applications",
+                "{{applicationId}}",
+                "interviews"
+              ]
+            },
+            "description": "Allowed while the application is Applied or Interviewing. Two pending interviews can't start in the same minute (409), and none before the applied date (422).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"PhoneScreen\",\n  \"scheduledAtUtc\": \"{{interviewAt}}\",\n  \"location\": \"Zoom\",\n  \"notes\": \"Recruiter screen\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Schedule second interview",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"201 Created\", () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set(\"secondInterviewId\", pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/applications/{{applicationId}}/interviews",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "applications",
+                "{{applicationId}}",
+                "interviews"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"Technical\",\n  \"scheduledAtUtc\": \"{{secondInterviewAt}}\",\n  \"location\": \"Canva office, Surry Hills\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "List interviews of an application",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Two interviews\", () => pm.expect(pm.response.json()).to.have.length(2));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/applications/{{applicationId}}/interviews",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "applications",
+                "{{applicationId}}",
+                "interviews"
+              ]
+            },
+            "description": "Earliest first."
+          },
+          "response": []
+        },
+        {
+          "name": "Get interview",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/applications/{{applicationId}}/interviews/{{interviewId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "applications",
+                "{{applicationId}}",
+                "interviews",
+                "{{interviewId}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Update interview",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Type updated\", () => pm.expect(pm.response.json().type).to.eql(\"Video\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/applications/{{applicationId}}/interviews/{{interviewId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "applications",
+                "{{applicationId}}",
+                "interviews",
+                "{{interviewId}}"
+              ]
+            },
+            "description": "Replaces type, time, location and notes of a pending interview on an open application.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"Video\",\n  \"scheduledAtUtc\": \"{{interviewAt}}\",\n  \"location\": \"Google Meet\",\n  \"notes\": \"Moved to video\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Record interview outcome",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Passed\", () => pm.expect(pm.response.json().outcome).to.eql(\"Passed\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/applications/{{applicationId}}/interviews/{{interviewId}}/outcome",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "applications",
+                "{{applicationId}}",
+                "interviews",
+                "{{interviewId}}",
+                "outcome"
+              ]
+            },
+            "description": "Passed, Failed or Cancelled; only once per interview (409 after that). Leave `notes` out to keep the existing notes.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"outcome\": \"Passed\",\n  \"notes\": \"Good conversation; moving to technical\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Interviews across applications",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "const page = pm.response.json();",
+                  "pm.test(\"Both interviews, with company\", () => {",
+                  "    pm.expect(page.totalCount).to.eql(2);",
+                  "    pm.expect(page.items[0].company.name).to.eql(pm.collectionVariables.get(\"companyName\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/interviews?from={{appliedOn}}T00:00:00Z&outcome=Pending&outcome=Passed&descending=false&page=1&pageSize=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "interviews"
+              ],
+              "query": [
+                {
+                  "key": "from",
+                  "value": "{{appliedOn}}T00:00:00Z",
+                  "description": "Inclusive, UTC"
+                },
+                {
+                  "key": "outcome",
+                  "value": "Pending",
+                  "description": "Repeat for several"
+                },
+                {
+                  "key": "outcome",
+                  "value": "Passed"
+                },
+                {
+                  "key": "descending",
+                  "value": "false"
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "pageSize",
+                  "value": "20"
+                }
+              ]
+            },
+            "description": "All your interviews with their application and company. Also filter by `to` (exclusive), `type`, `applicationId` and `companyId`."
+          },
+          "response": []
+        },
+        {
+          "name": "Upcoming interviews",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"The pending second interview is upcoming\", () =>",
+                  "    pm.expect(pm.response.json().items.map(i => i.id)).to.include(pm.collectionVariables.get(\"secondInterviewId\")));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/interviews/upcoming?days=14",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "interviews",
+                "upcoming"
+              ],
+              "query": [
+                {
+                  "key": "days",
+                  "value": "14",
+                  "description": "1-365, default 14"
+                }
+              ]
+            },
+            "description": "Pending interviews from now until `days` ahead, soonest first."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "5. Notes",
+      "description": "A timestamped note log per application. Notes can be managed on closed applications too.",
+      "item": [
+        {
+          "name": "Add note",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"201 Created\", () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set(\"noteId\", pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/applications/{{applicationId}}/notes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "applications",
+                "{{applicationId}}",
+                "notes"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"content\": \"Recruiter said to expect feedback by Friday.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "List notes",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"One note\", () => pm.expect(pm.response.json()).to.have.length(1));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/applications/{{applicationId}}/notes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "applications",
+                "{{applicationId}}",
+                "notes"
+              ]
+            },
+            "description": "Newest first."
+          },
+          "response": []
+        },
+        {
+          "name": "Update note",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Has an updated time\", () => pm.expect(pm.response.json().updatedAtUtc).to.be.a(\"string\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/applications/{{applicationId}}/notes/{{noteId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "applications",
+                "{{applicationId}}",
+                "notes",
+                "{{noteId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"content\": \"Recruiter (Sam) said to expect feedback by Friday.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get note",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/applications/{{applicationId}}/notes/{{noteId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "applications",
+                "{{applicationId}}",
+                "notes",
+                "{{noteId}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Delete note",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"204 No Content\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/applications/{{applicationId}}/notes/{{noteId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "applications",
+                "{{applicationId}}",
+                "notes",
+                "{{noteId}}"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "6. Dashboard",
+      "description": "Statistics for your own data. Dates are UTC.",
+      "item": [
+        {
+          "name": "Dashboard",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json();",
+                  "pm.test(\"Counts this run's applications\", () => {",
+                  "    pm.expect(d.totals.total).to.eql(2);",
+                  "    pm.expect(d.conversion.applied).to.eql(2);",
+                  "    pm.expect(d.conversion.reachedInterview).to.eql(1);",
+                  "    pm.expect(d.conversion.interviewRate).to.eql(0.5);",
+                  "});",
+                  "pm.test(\"Interview summary\", () => {",
+                  "    pm.expect(d.interviews.passed).to.eql(1);",
+                  "    pm.expect(d.interviews.pending).to.eql(1);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboard?months=6&nextInterviews=5",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboard"
+              ],
+              "query": [
+                {
+                  "key": "months",
+                  "value": "6",
+                  "description": "1-24: months in appliedByMonth"
+                },
+                {
+                  "key": "nextInterviews",
+                  "value": "5",
+                  "description": "0-20"
+                }
+              ]
+            },
+            "description": "Totals, counts per status, conversion rates, interview summary, applications per month and the next pending interviews."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "7. Errors",
+      "description": "Examples of every error response. Errors are RFC 7807 problem details (`application/problem+json`) with `status`, `title`, `detail` where useful, and a `traceId`.\n\n| Status | When |\n|---|---|\n| 400 | Validation failed (`errors` keyed by JSON field) or malformed JSON |\n| 401 | Missing or invalid token; wrong email or password |\n| 404 | Unknown id, or another user's |\n| 409 | Conflicts with the current state (duplicates, invalid transitions, closed applications, interview clashes, concurrent changes) |\n| 415 | Body is not JSON |\n| 422 | Input breaks a business rule, e.g. an interview before the applied date |",
+      "item": [
+        {
+          "name": "400 Validation error",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"400 Bad Request\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Problem details (application/problem+json)\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\");",
+                  "    const p = pm.response.json();",
+                  "    pm.expect(p.status).to.eql(400);",
+                  "    pm.expect(p.title).to.be.a(\"string\").and.not.empty;",
+                  "    pm.expect(p.traceId).to.be.a(\"string\").and.not.empty;",
+                  "});",
+                  "pm.test(\"Errors keyed by field\", () => pm.expect(Object.keys(pm.response.json().errors)).to.have.members([\"name\", \"website\"]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/companies",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "companies"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"\",\n  \"website\": \"not-a-url\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "400 Malformed JSON",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"400 Bad Request\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Problem details (application/problem+json)\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\");",
+                  "    const p = pm.response.json();",
+                  "    pm.expect(p.status).to.eql(400);",
+                  "    pm.expect(p.title).to.be.a(\"string\").and.not.empty;",
+                  "    pm.expect(p.traceId).to.be.a(\"string\").and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/companies",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "companies"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"name\": \"Unclosed",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "401 Missing token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"401 Unauthorized\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"Problem details (application/problem+json)\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\");",
+                  "    const p = pm.response.json();",
+                  "    pm.expect(p.status).to.eql(401);",
+                  "    pm.expect(p.title).to.be.a(\"string\").and.not.empty;",
+                  "    pm.expect(p.traceId).to.be.a(\"string\").and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/companies",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "companies"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "401 Wrong password",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"401 Unauthorized\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"Problem details (application/problem+json)\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\");",
+                  "    const p = pm.response.json();",
+                  "    pm.expect(p.status).to.eql(401);",
+                  "    pm.expect(p.title).to.be.a(\"string\").and.not.empty;",
+                  "    pm.expect(p.traceId).to.be.a(\"string\").and.not.empty;",
+                  "});",
+                  "pm.test(\"Generic message\", () => pm.expect(pm.response.json().detail).to.eql(\"Invalid email or password.\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "The same 401 message for an unknown email, a wrong password or a locked account.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"WrongPassw0rd\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "404 Unknown application",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"404 Not Found\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"Problem details (application/problem+json)\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\");",
+                  "    const p = pm.response.json();",
+                  "    pm.expect(p.status).to.eql(404);",
+                  "    pm.expect(p.title).to.be.a(\"string\").and.not.empty;",
+                  "    pm.expect(p.traceId).to.be.a(\"string\").and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/applications/00000000-0000-0000-0000-000000000001",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "applications",
+                "00000000-0000-0000-0000-000000000001"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "409 Duplicate company name",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"409 Conflict\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"Problem details (application/problem+json)\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\");",
+                  "    const p = pm.response.json();",
+                  "    pm.expect(p.status).to.eql(409);",
+                  "    pm.expect(p.title).to.be.a(\"string\").and.not.empty;",
+                  "    pm.expect(p.traceId).to.be.a(\"string\").and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/companies",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "companies"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{companyName}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "409 Status transition not allowed",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"409 Conflict\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"Problem details (application/problem+json)\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\");",
+                  "    const p = pm.response.json();",
+                  "    pm.expect(p.status).to.eql(409);",
+                  "    pm.expect(p.title).to.be.a(\"string\").and.not.empty;",
+                  "    pm.expect(p.traceId).to.be.a(\"string\").and.not.empty;",
+                  "});",
+                  "pm.test(\"Lists the allowed statuses\", () => pm.expect(pm.response.json().detail).to.include(\"Allowed: Offer, Rejected, Withdrawn\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/applications/{{applicationId}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "applications",
+                "{{applicationId}}",
+                "status"
+              ]
+            },
+            "description": "Interviewing can't go straight to Accepted. The message lists the allowed statuses.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"Accepted\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "409 Interview clash",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"409 Conflict\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"Problem details (application/problem+json)\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\");",
+                  "    const p = pm.response.json();",
+                  "    pm.expect(p.status).to.eql(409);",
+                  "    pm.expect(p.title).to.be.a(\"string\").and.not.empty;",
+                  "    pm.expect(p.traceId).to.be.a(\"string\").and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/applications/{{applicationId}}/interviews",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "applications",
+                "{{applicationId}}",
+                "interviews"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"Panel\",\n  \"scheduledAtUtc\": \"{{secondInterviewAt}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "415 Not JSON",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"415 Unsupported Media Type\", () => pm.response.to.have.status(415));",
+                  "pm.test(\"Problem details (application/problem+json)\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\");",
+                  "    const p = pm.response.json();",
+                  "    pm.expect(p.status).to.eql(415);",
+                  "    pm.expect(p.title).to.be.a(\"string\").and.not.empty;",
+                  "    pm.expect(p.traceId).to.be.a(\"string\").and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "text/plain"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/companies",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "companies"
+              ]
+            },
+            "description": "The body must be sent as `application/json`.",
+            "body": {
+              "mode": "raw",
+              "raw": "name=Canva"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "422 Interview before applied date",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"422 Unprocessable Entity\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"Problem details (application/problem+json)\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\");",
+                  "    const p = pm.response.json();",
+                  "    pm.expect(p.status).to.eql(422);",
+                  "    pm.expect(p.title).to.be.a(\"string\").and.not.empty;",
+                  "    pm.expect(p.traceId).to.be.a(\"string\").and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/applications/{{applicationId}}/interviews",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "applications",
+                "{{applicationId}}",
+                "interviews"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"Video\",\n  \"scheduledAtUtc\": \"2000-01-01T00:00:00Z\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "8. Clean up",
+      "description": "Deletes what this run created. A company can only be deleted after its applications.",
+      "item": [
+        {
+          "name": "Delete interview",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"204 No Content\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/applications/{{applicationId}}/interviews/{{secondInterviewId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "applications",
+                "{{applicationId}}",
+                "interviews",
+                "{{secondInterviewId}}"
+              ]
+            },
+            "description": "For an interview entered by mistake (open applications only). To record that it didn't happen, set its outcome to Cancelled instead."
+          },
+          "response": []
+        },
+        {
+          "name": "409 Delete company with applications",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"409 Conflict\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"Problem details (application/problem+json)\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\");",
+                  "    const p = pm.response.json();",
+                  "    pm.expect(p.status).to.eql(409);",
+                  "    pm.expect(p.title).to.be.a(\"string\").and.not.empty;",
+                  "    pm.expect(p.traceId).to.be.a(\"string\").and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/companies/{{companyId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "companies",
+                "{{companyId}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Delete application",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"204 No Content\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/applications/{{applicationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "applications",
+                "{{applicationId}}"
+              ]
+            },
+            "description": "Deletes the application with its interviews, notes and status history."
+          },
+          "response": []
+        },
+        {
+          "name": "Delete second application",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"204 No Content\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/applications/{{wishlistApplicationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "applications",
+                "{{wishlistApplicationId}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Delete company",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"204 No Content\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/companies/{{companyId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "companies",
+                "{{companyId}}"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}
