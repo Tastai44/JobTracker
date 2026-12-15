@@ -38,7 +38,8 @@ services:
       Jwt__SigningKey: ${JWT_SIGNING_KEY:?Set JWT_SIGNING_KEY in deploy/.env (at least 32 bytes)}
       Jwt__Issuer: ${JWT_ISSUER:-JobTracker}
       Jwt__Audience: ${JWT_AUDIENCE:-JobTracker.API}
-      Jwt__AccessTokenLifetimeMinutes: ${JWT_ACCESS_TOKEN_MINUTES:-60}
+      Jwt__AccessTokenLifetimeMinutes: ${JWT_ACCESS_TOKEN_MINUTES:-15}
+      RefreshToken__LifetimeDays: ${REFRESH_TOKEN_DAYS:-14}
       # One instance: migrating on startup is simplest. With several, run migrations as a separate step instead.
       Database__MigrateOnStartup: "true"
       ReverseProxy__Enabled: "true"

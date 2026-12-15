@@ -19,6 +19,7 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<Interview> Interviews => Set<Interview>();
     public DbSet<StatusChange> StatusChanges => Set<StatusChange>();
     public DbSet<ApplicationNote> ApplicationNotes => Set<ApplicationNote>();
+    internal DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
 
     /// <summary>
     /// The user whose data this context can see. EF Core reads it each time a query runs, so the cached model is shared

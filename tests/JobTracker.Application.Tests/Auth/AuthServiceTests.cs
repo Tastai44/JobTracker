@@ -10,9 +10,11 @@ public class AuthServiceTests
     private const string SamPassword = "Passw0rdX";
 
     private readonly FakeCurrentUser _currentUser = new();
+    private readonly FakeRefreshTokenService _refreshTokens = new();
 
     private AuthService CreateService() =>
-        new(new FakeIdentityService(), new FakeTokenService(), _currentUser, new RegisterRequestValidator(), new LoginRequestValidator());
+        new(new FakeIdentityService(), new FakeTokenService(), _refreshTokens, _currentUser, new RegisterRequestValidator(),
+            new LoginRequestValidator());
 
     [Fact]
     public async Task Register_ReturnsBearerTokenForNewUser()
@@ -65,6 +67,50 @@ public class AuthServiceTests
         await Assert.ThrowsAsync<UnauthorizedException>(() => CreateService().GetCurrentUserAsync());
     }
 
+    [Fact]
+    public async Task Refresh_WithValidToken_ReturnsNewAccessTokenAndTheRotatedRefreshToken()
+    {
+        var issued = await CreateService().CreateRefreshTokenAsync(Sam.Id);
+
+        var session = await CreateService().RefreshAsync(issued.Token);
+
+        Assert.Equal(Sam, session.Auth.User);
+        Assert.Equal($"token-for-{Sam.Id}", session.Auth.AccessToken);
+        Assert.NotEqual(issued.Token, session.RefreshToken.Token);
+    }
+
+    [Fact]
+    public async Task Refresh_WithUnusableToken_ThrowsUnauthorized()
+    {
+        var ex = await Assert.ThrowsAsync<UnauthorizedException>(() => CreateService().RefreshAsync("unknown"));
+
+        Assert.Equal("Your session has expired. Please sign in again.", ex.Message);
+    }
+
+    [Fact]
+    public async Task Refresh_WithSupersededToken_ThrowsTheSupersededException()
+    {
+        await Assert.ThrowsAsync<RefreshTokenSupersededException>(() => CreateService().RefreshAsync(SupersededToken));
+    }
+
+    [Fact]
+    public async Task Refresh_ForDeletedUser_ThrowsUnauthorized()
+    {
+        var issued = await CreateService().CreateRefreshTokenAsync(Guid.NewGuid());
+
+        await Assert.ThrowsAsync<UnauthorizedException>(() => CreateService().RefreshAsync(issued.Token));
+    }
+
+    [Fact]
+    public async Task Logout_RevokesTheTokensFamily()
+    {
+        var issued = await CreateService().CreateRefreshTokenAsync(Sam.Id);
+
+        await CreateService().LogoutAsync(issued.Token);
+
+        Assert.Equal([issued.Token], _refreshTokens.Revoked);
+    }
+
     private sealed class FakeCurrentUser : ICurrentUser
     {
         public Guid? UserId { get; set; }
@@ -85,5 +131,35 @@ public class AuthServiceTests
     private sealed class FakeTokenService : IAccessTokenService
     {
         public AccessToken CreateToken(UserDto user) => new($"token-for-{user.Id}", DateTime.UtcNow.AddHours(1));
+    }
+
+    private const string SupersededToken = "superseded";
+
+    /// <summary>Tokens are valid once; the real rotation and reuse rules are covered by the integration tests.</summary>
+    private sealed class FakeRefreshTokenService : IRefreshTokenService
+    {
+        private readonly Dictionary<string, Guid> _live = [];
+        public List<string> Revoked { get; } = [];
+
+        public Task<IssuedRefreshToken> IssueAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Issue(userId));
+
+        public Task<RefreshTokenRotation> RotateAsync(string token, CancellationToken cancellationToken = default) =>
+            Task.FromResult(token == SupersededToken ? RefreshTokenRotation.SupersededByConcurrentRefresh
+                : _live.Remove(token, out var userId) ? RefreshTokenRotation.Success(new RotatedRefreshToken(userId, Issue(userId)))
+                : RefreshTokenRotation.Rejected);
+
+        public Task RevokeFamilyAsync(string token, CancellationToken cancellationToken = default)
+        {
+            Revoked.Add(token);
+            return Task.CompletedTask;
+        }
+
+        private IssuedRefreshToken Issue(Guid userId)
+        {
+            var token = Guid.NewGuid().ToString("N");
+            _live[token] = userId;
+            return new IssuedRefreshToken(token, DateTime.UtcNow.AddDays(14));
+        }
     }
 }

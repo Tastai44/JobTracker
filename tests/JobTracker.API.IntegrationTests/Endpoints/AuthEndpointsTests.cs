@@ -43,7 +43,7 @@ public class AuthEndpointsTests(PostgresApiFactory factory)
         var auth = await response.ReadAsync<AuthResponse>();
         Assert.Equal("Bearer", auth.TokenType);
         Assert.Equal(email, auth.User.Email);
-        Assert.InRange(auth.ExpiresAtUtc, DateTime.UtcNow.AddMinutes(55), DateTime.UtcNow.AddMinutes(65));
+        Assert.InRange(auth.ExpiresAtUtc, DateTime.UtcNow.AddMinutes(14), DateTime.UtcNow.AddMinutes(16)); // 15 by default
 
         var me = await GetMeAsync(auth.AccessToken);
         Assert.Equal(HttpStatusCode.OK, me.StatusCode);

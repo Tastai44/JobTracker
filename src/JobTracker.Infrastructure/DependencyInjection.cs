@@ -70,5 +70,12 @@ public static class DependencyInjection
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<IIdentityService, IdentityService>();
         services.AddSingleton<IAccessTokenService, JwtAccessTokenService>();
+
+        services.AddOptions<RefreshTokenOptions>()
+            .Bind(configuration.GetSection(RefreshTokenOptions.SectionName))
+            .Validate(o => o.LifetimeDays is >= 1 and <= 365, "RefreshToken:LifetimeDays must be between 1 and 365.")
+            .Validate(o => o.ReuseGraceSeconds is >= 0 and <= 300, "RefreshToken:ReuseGraceSeconds must be between 0 and 300.")
+            .ValidateOnStart();
+        services.AddScoped<IRefreshTokenService, RefreshTokenService>();
     }
 }

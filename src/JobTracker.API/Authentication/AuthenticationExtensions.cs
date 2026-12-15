@@ -18,6 +18,13 @@ public static class AuthenticationExtensions
     {
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
 
+        // Browser clients get a refresh token in an HttpOnly cookie (see AuthController).
+        services.AddOptions<AuthCookieOptions>()
+            .BindConfiguration(AuthCookieOptions.SectionName)
+            .Validate(o => !string.IsNullOrWhiteSpace(o.Name), "AuthCookie:Name is required.")
+            .ValidateOnStart();
+        services.AddSingleton<AuthCookies>();
+
         // Configured from JwtOptions (validated at startup) so tokens are checked with the same settings they're issued with.
         services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
             .Configure<IOptions<JwtOptions>>((bearer, jwtOptions) =>
