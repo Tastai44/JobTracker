@@ -152,7 +152,7 @@
 - **Acceptance criteria:** `https://<domain>/health/ready` returns Healthy from anywhere; Newman passes against it.
 - **Priority:** Critical · **Difficulty:** Medium · **Scope:** MVP
 - **In this repo:** not started. With the free-hosting plan: create the Neon database, then the Render Blueprint
-  (README → Free hosting); the URL is `https://jobtracker-api.onrender.com` unless Render assigns another.
+  (README → Free hosting); the API is at `https://jobtracker-api-87yd.onrender.com`.
 
 #### [ ] DEP-013: Production health monitoring
 
