@@ -4,7 +4,7 @@ A task-by-task engineering checklist for this project, organised in 13 phases an
 has an ID, description, implementation steps, project and folder, dependencies, acceptance criteria, priority,
 difficulty and scope (MVP or Optional).
 
-**Ticks reflect this repository as of 13 December 2026.** `[x]` means the task is done and covered by tests. `[ ]` means
+**Ticks reflect this repository as of 17 December 2026.** `[x]` means the task is done and covered by tests. `[ ]` means
 not started or partly done; the task's **In this repo** line says which. When you finish a task, tick it in its part
 file, then run `node docs/checklist/build-index.mjs` to refresh the summary and master list below.
 
@@ -45,19 +45,19 @@ The brief was written before most of the project existed. Five differences matte
 | Features (modules A–K in the brief) | 11 |
 | Task groups (ID prefixes) | 20 |
 | **Total tasks** | **181** |
-| Done in this repository | 140 |
-| Open | 41 |
+| Done in this repository | 142 |
+| Open | 39 |
 | Critical tasks | 64 (open: 6) |
-| MVP tasks | 167 (open: 28) |
-| Optional tasks | 14 (open: 13) |
+| MVP tasks | 167 (open: 27) |
+| Optional tasks | 14 (open: 12) |
 
 **Estimated time** (model: Easy 2 h, Medium 5 h, Hard 10 h, including tests and docs):
 
 | Scope | Hours | At ~10 h/week (part-time) |
 |---|---|---|
 | Whole project from scratch | ~620 h | ~62 weeks |
-| Remaining MVP work in this repo | ~86 h | ~9 weeks |
-| Remaining optional work | ~58 h | ~6 weeks |
+| Remaining MVP work in this repo | ~81 h | ~8 weeks |
+| Remaining optional work | ~48 h | ~5 weeks |
 
 Add time for waiting on accounts, DNS and certificates (DEP-011/012), which isn't coding time.
 <!-- summary:end -->
@@ -129,7 +129,6 @@ The project is a complete portfolio MVP when every MVP task is ticked. The **ope
 - [ ] [ENV-005](01-planning-setup.md#--env-005-create-the-github-repository-and-push) Create the GitHub repository and push (Critical, Easy)
 - [ ] [ENV-007](01-planning-setup.md#--env-007-upgrade-to-net-10-lts) Upgrade to .NET 10 LTS (Critical, Medium)
 - [ ] [DB-011](02-domain-infrastructure.md#--db-011-development-seed-data) Development seed data (Medium, Medium)
-- [ ] [AUTH-014](03-auth-application-api.md#--auth-014-logout-and-token-revocation-strategy) Logout and token revocation strategy (Medium, Medium)
 - [ ] [APP-012](03-auth-application-api.md#--app-012-profileservice) `ProfileService` (High, Medium)
 - [ ] [API-007](03-auth-application-api.md#--api-007-cors-configuration) CORS configuration (Medium, Easy)
 - [ ] [PROF-001](04-features.md#--prof-001-get-the-current-users-profile) Get the current user's profile (High, Easy)
@@ -165,7 +164,7 @@ Do these after the MVP; they add depth but aren't needed to call the project com
 - [ ] [SOL-006](01-planning-setup.md#--sol-006-enforce-the-architecture-with-a-test) Enforce the architecture with a test (Low, Easy)
 - [ ] [DOM-011](02-domain-infrastructure.md#--dom-011-inject-time-into-the-domain) Inject time into the domain (Low, Medium)
 - [ ] [DOM-012](02-domain-infrastructure.md#--dom-012-add-screening-and-assessment-as-statuses) Add Screening and Assessment as statuses (Low, Medium)
-- [ ] [AUTH-015](03-auth-application-api.md#--auth-015-refresh-tokens) Refresh tokens (Low, Hard)
+- [x] [AUTH-015](03-auth-application-api.md#x-auth-015-refresh-tokens) Refresh tokens (Low, Hard)
 - [ ] [AUTH-016](03-auth-application-api.md#--auth-016-roles-and-an-admin-policy) Roles and an admin policy (Low, Medium)
 - [ ] [API-008](03-auth-application-api.md#--api-008-api-versioning) API versioning (Low, Medium)
 - [ ] [PROF-005](04-features.md#--prof-005-user-preferences) User preferences (Low, Medium)
@@ -190,7 +189,7 @@ Tick each before calling the deployment production-ready (REV-003).
 - [x] Users only see their own data; other users' ids return 404 (`OwnershipEndpointsTests`)
 - [x] Passwords hashed by Identity; lockout and per-IP rate limiting on sign-in
 - [x] JWT signing key ≥ 32 bytes, validated at startup; short token lifetime
-- [ ] Logout/revocation strategy documented (AUTH-014)
+- [x] Logout/revocation strategy documented (AUTH-014)
 - [ ] CORS limited to known origins (API-007)
 - [x] HTTPS only: http redirects, HSTS, valid certificate
 - [x] No stack traces or exception messages in responses
@@ -311,8 +310,8 @@ All tasks, by phase. Links go to the full task.
 | [x] | [AUTH-011](03-auth-application-api.md#x-auth-011-401-and-403-responses-as-problem-details) | 401 and 403 responses as problem details | High | Easy | MVP |
 | [x] | [AUTH-012](03-auth-application-api.md#x-auth-012-rate-limiting-on-sign-in) | Rate limiting on sign-in | High | Medium | MVP |
 | [x] | [AUTH-013](03-auth-application-api.md#x-auth-013-bearer-authentication-in-swagger) | Bearer authentication in Swagger | Medium | Medium | MVP |
-| [ ] | [AUTH-014](03-auth-application-api.md#--auth-014-logout-and-token-revocation-strategy) | Logout and token revocation strategy | Medium | Medium | MVP |
-| [ ] | [AUTH-015](03-auth-application-api.md#--auth-015-refresh-tokens) | Refresh tokens | Low | Hard | Optional |
+| [x] | [AUTH-014](03-auth-application-api.md#x-auth-014-logout-and-token-revocation-strategy) | Logout and token revocation strategy | Medium | Medium | MVP |
+| [x] | [AUTH-015](03-auth-application-api.md#x-auth-015-refresh-tokens) | Refresh tokens | Low | Hard | Optional |
 | [ ] | [AUTH-016](03-auth-application-api.md#--auth-016-roles-and-an-admin-policy) | Roles and an admin policy | Low | Medium | Optional |
 
 **Phase 6: Application layer and business logic**

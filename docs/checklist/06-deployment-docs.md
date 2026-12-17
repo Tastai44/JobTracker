@@ -197,7 +197,7 @@
 - **Depends on:** most tasks.
 - **Acceptance criteria:** a stranger can run the project from the README alone.
 - **Priority:** Critical · **Difficulty:** Medium · **Scope:** MVP
-- **In this repo:** done (not committed yet: see DOC-007).
+- **In this repo:** done (committed and pushed in `f59939a`).
 
 #### [x] DOC-002: Architecture and request-flow diagrams
 
@@ -244,7 +244,8 @@
 - **Depends on:** ENV-005.
 - **Acceptance criteria:** the GitHub page shows everything correctly.
 - **Priority:** High · **Difficulty:** Easy · **Scope:** MVP
-- **In this repo:** not done.
+- **In this repo:** partly: the docs are committed and pushed (`f59939a` on `origin/main`); checking the README renders
+  on GitHub waits for the repository to be public (ENV-005).
 
 #### [ ] DOC-008: Licence
 

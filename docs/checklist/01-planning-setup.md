@@ -169,8 +169,8 @@ which). **Scope** is MVP (needed for a complete portfolio project) or Optional (
 - **Acceptance criteria:** the repository is public, CI is green, and the README renders (including the Mermaid
   diagrams).
 - **Priority:** Critical · **Difficulty:** Easy · **Scope:** MVP
-- **In this repo:** not done: the `origin` remote points at `https://github.com/Tastai44/JobTracker`, but that
-  repository doesn't exist yet.
+- **In this repo:** partly: the repository exists and `main` is pushed, but it's private, so it isn't public yet and
+  the CI result hasn't been checked.
 
 #### [x] ENV-006: Install Postman and Newman
 
