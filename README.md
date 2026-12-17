@@ -329,7 +329,8 @@ In production every setting comes from environment variables. The production Com
 | `POSTGRES_DB`, `POSTGRES_USER` | | `jobtracker` | The database name and user |
 | `JWT_SIGNING_KEY` | yes | | `Jwt:SigningKey`, at least 32 bytes (e.g. `openssl rand -base64 48`). Changing it signs everyone out |
 | `JWT_ISSUER`, `JWT_AUDIENCE` | | `JobTracker`, `JobTracker.API` | `Jwt:Issuer`, `Jwt:Audience` |
-| `JWT_ACCESS_TOKEN_MINUTES` | | `60` | `Jwt:AccessTokenLifetimeMinutes` |
+| `JWT_ACCESS_TOKEN_MINUTES` | | `15` | `Jwt:AccessTokenLifetimeMinutes` |
+| `REFRESH_TOKEN_DAYS` | | `14` | `RefreshToken:LifetimeDays` |
 | `OPENAPI_ENABLED` | | `true` | `OpenApi:Enabled`: public Swagger UI |
 | `AUTH_REQUESTS_PER_MINUTE` | | `10` | `RateLimiting:AuthRequestsPerMinute` |
 | `API_IMAGE` | | builds locally | Run a published image instead, e.g. `ghcr.io/tastai44/jobtracker-api:latest` |
@@ -348,7 +349,11 @@ development-only signing key.
 | `Jwt:Issuer`                     | `JobTracker`       |                                                                          |
 | `Jwt:Audience`                   | `JobTracker.API`   |                                                                          |
 | `Jwt:SigningKey`                 | (dev only)         | At least 32 bytes. Checked at startup. `appsettings.Development.json` has a local-only key; elsewhere set `Jwt__SigningKey` or use user secrets. |
-| `Jwt:AccessTokenLifetimeMinutes` | `60`               | 1–1440                                                                    |
+| `Jwt:AccessTokenLifetimeMinutes` | `15`               | 1–1440. Short, because browsers renew it with the refresh token          |
+| `RefreshToken:LifetimeDays`      | `14`               | 1–365. Each refresh issues a new token, so this is the idle timeout      |
+| `RefreshToken:ReuseGraceSeconds` | `10`               | 0–300. Window in which a just-rotated token fails without ending the session |
+| `AuthCookie:Name`                | `jobtracker_refresh` | The refresh-token cookie                                               |
+| `AuthCookie:SecurePolicy`        | `Always`           | `SameAsRequest` in Development, so the cookie works on http://localhost |
 | `ConnectionStrings:JobTrackerDb` | (dev only)         | Npgsql connection string                                                  |
 | `Database:MigrateOnStartup`      | `false`            | `true` in Development and in the Compose files                           |
 | `OpenApi:Enabled`                | Development only   | Serves `/openapi/v1.json` and Swagger UI at `/swagger` (`/` redirects there) |
@@ -416,15 +421,41 @@ Accounts are managed by ASP.NET Core Identity (users only, no roles); the API au
 
 1. `POST /api/auth/register` or `POST /api/auth/login` with `{ "email": "...", "password": "..." }`.
 2. Send the returned `accessToken` as `Authorization: Bearer <token>`. In Swagger UI, use **Authorize**.
+3. When it expires, `POST /api/auth/refresh` (browser apps; see below) or log in again.
 
-- Every endpoint requires a valid token (a fallback authorization policy), except register, login, the health checks and the OpenAPI document.
+- Every endpoint requires a valid token (a fallback authorization policy), except register, login, refresh, logout, the health checks and the OpenAPI document.
 - Passwords need at least 8 characters, with a digit, a lowercase and an uppercase letter.
 - After 5 failed logins in a row an account is locked for 5 minutes. Login failures all return the same 401 message,
   so responses don't reveal which emails are registered.
 - Register and login are rate limited per client IP (10 a minute by default); over the limit they return 429 with
   `Retry-After`. Lockout protects one account; the rate limit protects the server from attempts across many.
-- Tokens are HMAC-SHA256 signed, valid for 60 minutes (`Jwt:AccessTokenLifetimeMinutes`), and carry the user id in `sub`.
-  There are no refresh tokens yet: log in again when a token expires.
+- Access tokens are HMAC-SHA256 signed, valid for 15 minutes (`Jwt:AccessTokenLifetimeMinutes`), and carry the user id in `sub`.
+
+#### Refresh tokens (browser sessions)
+
+Register and login also set a refresh token in a cookie: `jobtracker_refresh`, **HttpOnly**, **Secure**,
+**SameSite=Strict**, `Path=/api/auth`, valid for 14 days. A browser app keeps the access token in memory only (never
+in `localStorage`) and gets a new one from the cookie, after a page reload or when it expires:
+
+| Endpoint | Does |
+|----------|------|
+| `POST /api/auth/refresh` | Needs the cookie and an `X-Requested-With` header (any value). Returns a new `AuthResponse` and replaces the cookie. 401 (and clears the cookie) when the session is over. |
+| `POST /api/auth/logout` | Revokes the session and clears the cookie. 204, also without a cookie. |
+
+- **Rotation.** Each refresh token works once; refreshing replaces it. Tokens from one sign-in form a family.
+- **Reuse detection.** A token presented again after it was rotated means someone holds a copy, so the whole family is
+  revoked and every holder must sign in again. Within 10 seconds of rotation (`RefreshToken:ReuseGraceSeconds`) a reused
+  token just fails, so two tabs refreshing at once don't sign the user out. Of concurrent refreshes with one token,
+  exactly one succeeds.
+- **Storage.** The `refresh_tokens` table holds a SHA-256 hash of each token, never the token. Tokens are 256 random
+  bits. Deleting a user deletes their tokens; a user's long-expired tokens are removed when they sign in.
+- **CSRF.** SameSite=Strict keeps the cookie off cross-site requests, and `refresh` also needs the custom header,
+  which a cross-site page can't send without a CORS preflight (the API allows none). The data API never reads the cookie:
+  it only accepts the bearer token, so it isn't exposed to CSRF at all.
+- **Limits.** Logout ends the refresh session; an access token already issued stays valid until it expires (at most 15
+  minutes). Changing `Jwt:SigningKey` invalidates access tokens but not refresh tokens.
+- The cookie only works when the browser app and the API share a site (e.g. the app served through the same Caddy host,
+  or a dev-server proxy). Non-browser clients can ignore it.
 
 ### Data isolation
 

@@ -29,6 +29,8 @@ public class OpenApiDocumentTests(PostgresApiFactory factory)
         Assert.True(HasSecurity(paths.GetProperty("/api/auth/me").GetProperty("get")));
         Assert.False(HasSecurity(paths.GetProperty("/api/auth/login").GetProperty("post")));
         Assert.False(HasSecurity(paths.GetProperty("/api/auth/register").GetProperty("post")));
+        Assert.False(HasSecurity(paths.GetProperty("/api/auth/refresh").GetProperty("post")));
+        Assert.False(HasSecurity(paths.GetProperty("/api/auth/logout").GetProperty("post")));
     }
 
     private static bool HasSecurity(JsonElement operation) =>

@@ -192,7 +192,7 @@ GET  /api/auth/me                Authorization: Bearer eyJ…
 - **Priority:** Medium · **Difficulty:** Medium · **Scope:** MVP
 - **In this repo:** done.
 
-#### [ ] AUTH-014: Logout and token revocation strategy
+#### [x] AUTH-014: Logout and token revocation strategy
 
 - **Description:** JWTs are stateless: "logout" can't delete a token the client holds. Choose and document a strategy.
 - **Steps:**
@@ -206,9 +206,11 @@ GET  /api/auth/me                Authorization: Bearer eyJ…
 - **Depends on:** AUTH-005, PROF-004.
 - **Acceptance criteria:** after `logout-all`, previously issued tokens get 401; the README states the strategy.
 - **Priority:** Medium · **Difficulty:** Medium · **Scope:** MVP (step 1) / Optional (steps 2–3)
-- **In this repo:** not started; the README says only that there are no refresh tokens.
+- **In this repo:** done (steps 1 and 3): 15-minute access tokens, logout revokes the refresh-token session, and the
+  README's Authentication section states the strategy and its limits. Step 2 (`logout-all` via the security stamp)
+  is not built; it's optional.
 
-#### [ ] AUTH-015: Refresh tokens
+#### [x] AUTH-015: Refresh tokens
 
 - **Description:** Long sessions without long-lived access tokens.
 - **Steps:**
@@ -223,7 +225,9 @@ GET  /api/auth/me                Authorization: Bearer eyJ…
 - **Depends on:** AUTH-007, AUTH-014.
 - **Acceptance criteria:** a refresh token works once; reusing it revokes the session.
 - **Priority:** Low · **Difficulty:** Hard · **Scope:** Optional
-- **In this repo:** not started.
+- **In this repo:** done: `refresh_tokens` table storing SHA-256 hashes, rotation with token families, reuse detection
+  (with a 10-second grace window for concurrent tabs), delivered in an HttpOnly SameSite=Strict cookie; covered by
+  `RefreshTokenEndpointsTests` and `AuthServiceTests`.
 
 #### [ ] AUTH-016: Roles and an admin policy
 
