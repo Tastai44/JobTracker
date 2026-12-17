@@ -638,8 +638,10 @@ works and the API needs no CORS policy. The rewrite is in the frontend repositor
    `SSL Mode=Require` (still encrypted, without certificate checks).
 2. **Render** (API). *New > Blueprint*, connect this repository; [`render.yaml`](render.yaml) defines the service.
    Paste the Neon string when asked for `ConnectionStrings__JobTrackerDb`. The first deploy builds the image and applies
-   the migrations. Check `https://jobtracker-api.onrender.com/health/ready` returns `Healthy`. If Render gives the
-   service a different host name, update the frontend's `vercel.json` to match.
+   the migrations. Check `https://<service>.onrender.com/health/ready` returns `Healthy`. Render adds a suffix when the
+   name is taken (this deployment is `jobtracker-api-87yd`), so **always copy the URL from the service page** into the
+   frontend's `vercel.json`: a guessed URL can belong to someone else's app, which would then receive your users'
+   requests, passwords included.
 3. **Vercel** (frontend). Import the frontend repository; `vercel.json` sets the build. Leave `VITE_API_BASE_URL`
    unset, so the app calls `/api` on its own origin.
 
