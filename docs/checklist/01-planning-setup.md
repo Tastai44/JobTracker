@@ -169,8 +169,8 @@ which). **Scope** is MVP (needed for a complete portfolio project) or Optional (
 - **Acceptance criteria:** the repository is public, CI is green, and the README renders (including the Mermaid
   diagrams).
 - **Priority:** Critical · **Difficulty:** Easy · **Scope:** MVP
-- **In this repo:** partly: the repository exists and `main` is pushed, but it's private, so it isn't public yet and
-  the CI result hasn't been checked.
+- **In this repo:** partly: the repository exists and `main` is pushed (PR #1 merged). **Decision (17 Dec 2026): the
+  repository stays private**, so "public" no longer applies. Left open until the CI run on `main` is confirmed green.
 
 #### [x] ENV-006: Install Postman and Newman
 

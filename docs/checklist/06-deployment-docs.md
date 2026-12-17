@@ -136,7 +136,9 @@
 - **Depends on:** nothing in code.
 - **Acceptance criteria:** `ssh` works with a key; `dig <domain>` returns the server's IP.
 - **Priority:** Critical · **Difficulty:** Medium · **Scope:** MVP
-- **In this repo:** not started (needs your accounts).
+- **In this repo:** partly: **decision (17 Dec 2026): free hosting instead of a server**: Render for the API, Neon
+  for PostgreSQL, Vercel for the frontend, on their default domains, so no VM or DNS. [`render.yaml`](../../render.yaml)
+  and the README's "Free hosting" section are ready; the accounts aren't created yet.
 
 #### [ ] DEP-012: Deploy the API
 
@@ -149,7 +151,8 @@
 - **Depends on:** DEP-011, ENV-005, TEST-014.
 - **Acceptance criteria:** `https://<domain>/health/ready` returns Healthy from anywhere; Newman passes against it.
 - **Priority:** Critical · **Difficulty:** Medium · **Scope:** MVP
-- **In this repo:** not started.
+- **In this repo:** not started. With the free-hosting plan: create the Neon database, then the Render Blueprint
+  (README → Free hosting); the URL is `https://jobtracker-api.onrender.com` unless Render assigns another.
 
 #### [ ] DEP-013: Production health monitoring
 
@@ -244,8 +247,8 @@
 - **Depends on:** ENV-005.
 - **Acceptance criteria:** the GitHub page shows everything correctly.
 - **Priority:** High · **Difficulty:** Easy · **Scope:** MVP
-- **In this repo:** partly: the docs are committed and pushed (`f59939a` on `origin/main`); checking the README renders
-  on GitHub waits for the repository to be public (ENV-005).
+- **In this repo:** partly: the docs are committed and pushed (`f59939a` on `origin/main`). The repository is private
+  by choice; left open until the owner checks the README renders on GitHub.
 
 #### [ ] DOC-008: Licence
 

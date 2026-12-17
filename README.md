@@ -615,6 +615,49 @@ in `deploy/.env` and run `docker compose ... pull api && docker compose ... up -
 
 **Backups**: `docker compose -f deploy/docker-compose.prod.yml exec postgres pg_dump -U jobtracker jobtracker > backup.sql`.
 
+### Free hosting: Render + Neon + Vercel
+
+A no-cost alternative to a server, for a personal or portfolio deployment:
+
+```
+browser ──> Vercel (frontend, https://<app>.vercel.app)
+              └─ /api/*, /health/*  rewritten to ──> Render (this API, Docker) ──> Neon (PostgreSQL)
+```
+
+The browser only ever talks to the Vercel domain, so the refresh-token cookie (`SameSite=Strict`, path `/api/auth`)
+works and the API needs no CORS policy. The rewrite is in the frontend repository's `vercel.json`.
+
+1. **Neon** (database). Create a project in **AWS Asia Pacific (Singapore)**. From *Connect*, take the **direct**
+   connection (host without `-pooler`) and write it in Npgsql format:
+
+   ```
+   Host=ep-xxxx.ap-southeast-1.aws.neon.tech;Database=neondb;Username=neondb_owner;Password=<password>;SSL Mode=VerifyFull
+   ```
+
+   Npgsql doesn't accept the `postgresql://` URL Neon shows. If the connection fails with a certificate error, use
+   `SSL Mode=Require` (still encrypted, without certificate checks).
+2. **Render** (API). *New > Blueprint*, connect this repository; [`render.yaml`](render.yaml) defines the service.
+   Paste the Neon string when asked for `ConnectionStrings__JobTrackerDb`. The first deploy builds the image and applies
+   the migrations. Check `https://jobtracker-api.onrender.com/health/ready` returns `Healthy`. If Render gives the
+   service a different host name, update the frontend's `vercel.json` to match.
+3. **Vercel** (frontend). Import the frontend repository; `vercel.json` sets the build. Leave `VITE_API_BASE_URL`
+   unset, so the app calls `/api` on its own origin.
+
+**Limits of the free plans** (check each provider's pricing page; they change):
+
+- Render spins the API down after 15 minutes without requests; the next request waits about a minute while it starts.
+  To keep it awake, ping `/health/live` every 10–14 minutes from a free cron service (e.g. cron-job.org). That
+  endpoint doesn't touch the database, so Neon can still scale to zero.
+- Neon's free plan has a monthly compute allowance and storage cap, and scales to zero when idle (the first query after
+  that takes a moment; the API retries transient failures).
+- Behind Vercel, the API sees Vercel's address rather than each user's, so the sign-in rate limit
+  (`RateLimiting__AuthRequestsPerMinute`) is shared by everyone using the site. Fine for personal use; raise it if
+  several people sign in at once.
+- Render redeploys on every push to `main`. To deploy only after CI passes, change *Auto-Deploy* to *After CI checks
+  pass* in the service settings.
+- **Backups**: Neon keeps a short restore history on the free plan; for your own copy run
+  `pg_dump "<neon postgresql:// URL>" > backup.sql`.
+
 ### Continuous integration
 
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) builds and runs all tests (Testcontainers uses the runner's
