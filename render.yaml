@@ -1,0 +1,34 @@
+# Render Blueprint: the API as a free Docker web service. The database is Neon (Render's free Postgres is deleted
+# after 30 days), and the frontend is on Vercel, which forwards /api and /health here (see the README's
+# "Free hosting" section). Create it in Render: New > Blueprint > pick this repository.
+services:
+  - type: web
+    name: jobtracker-api
+    runtime: docker
+    plan: free
+    # Closest Render region to Australia; create the Neon project in AWS Asia Pacific (Singapore) to match.
+    region: singapore
+    branch: main
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health/live
+    autoDeploy: true
+    envVars:
+      # The image listens on 8080 (ASPNETCORE_HTTP_PORTS); tell Render to route there.
+      - key: PORT
+        value: "8080"
+      # Neon's direct (non-pooler) host, in Npgsql format; Render asks for it when the Blueprint is created.
+      - key: ConnectionStrings__JobTrackerDb
+        sync: false
+      # Random 256-bit value generated once by Render. Changing it signs everyone out.
+      - key: Jwt__SigningKey
+        generateValue: true
+      # One instance: migrating on startup is simplest (a no-op when nothing is pending).
+      - key: Database__MigrateOnStartup
+        value: "true"
+      # Render's proxy terminates TLS and is the only way in, so its X-Forwarded-* headers can be trusted.
+      - key: ReverseProxy__Enabled
+        value: "true"
+      - key: OpenApi__Enabled
+        value: "true"
+      - key: RateLimiting__AuthRequestsPerMinute
+        value: "10"
